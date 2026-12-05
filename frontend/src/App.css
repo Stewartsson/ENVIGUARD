@@ -1396,6 +1396,280 @@ footer {
   display: none;
 }
 
+/* ================= COMMAND CENTER (PREVIOUS GLOBE HERO DESIGN) ================= */
+
+.cmd-page {
+  padding: 20px 32px 64px;
+}
+
+.cmd-page .hero {
+  min-height: 600px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  overflow: hidden;
+}
+
+.cmd-page .hero-content {
+  position: relative;
+  z-index: 2;
+  padding: 40px 0;
+}
+
+.cmd-page .hero h1 {
+  font-size: clamp(50px, 5.6vw, 88px);
+  line-height: 0.88;
+  letter-spacing: -4.5px;
+  margin: 26px 0;
+  font-weight: 900;
+}
+
+.cmd-page .hero h1 strong {
+  color: transparent;
+  -webkit-text-stroke: 1px #64788c;
+}
+
+.cmd-page .hero-content > p {
+  color: #71869a;
+  line-height: 1.7;
+  max-width: 560px;
+  font-size: 14.5px;
+}
+
+.cmd-page .hero-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 28px;
+}
+
+.cmd-page .primary-btn {
+  background: #0a9fc0;
+  border-color: #0ab5dc;
+  border-radius: 0;
+}
+
+.cmd-page .secondary-btn,
+.cmd-page .refresh-btn {
+  background: #071522;
+  border-radius: 0;
+}
+
+.cmd-page .hero-visual {
+  height: 560px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.cmd-page .hero-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(34, 211, 238, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(34, 211, 238, 0.035) 1px, transparent 1px);
+  background-size: 45px 45px;
+}
+
+.cmd-page .planet {
+  width: 310px;
+  height: 310px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: rgba(34, 211, 238, 0.28);
+  background:
+    radial-gradient(
+      circle at 35% 30%,
+      rgba(34, 211, 238, 0.25),
+      rgba(0, 0, 0, 0.9) 65%
+    );
+  box-shadow:
+    0 0 70px rgba(34, 211, 238, 0.12),
+    inset 0 0 70px rgba(34, 211, 238, 0.12);
+  position: relative;
+  z-index: 2;
+}
+
+.cmd-page .orbit {
+  position: absolute;
+  border: 1px solid rgba(34, 211, 238, 0.12);
+  border-radius: 50%;
+  transform: rotate(-20deg);
+}
+
+.cmd-page .orbit-one {
+  width: 450px;
+  height: 210px;
+}
+
+.cmd-page .orbit-two {
+  width: 550px;
+  height: 295px;
+  transform: rotate(25deg);
+}
+
+.cmd-page .sensor-pulse {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--hazard-color);
+  font-size: 8px;
+  letter-spacing: 1px;
+}
+
+.cmd-page .sensor-pulse span {
+  width: 9px;
+  height: 9px;
+  background: var(--hazard-color);
+  border-radius: 50%;
+  box-shadow: 0 0 15px var(--hazard-color);
+  animation: pulse 1.6s infinite;
+}
+
+.cmd-page .sensor-pulse label {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(3, 8, 14, 0.8);
+  padding: 7px 9px;
+}
+
+.cmd-page .sensor-pulse small {
+  display: block;
+  color: #71869a;
+  margin-top: 3px;
+}
+
+.cmd-page .pulse-1 { top: 28%; left: 14%; }
+.cmd-page .pulse-2 { top: 16%; right: 10%; }
+.cmd-page .pulse-3 { top: 55%; right: 3%; }
+.cmd-page .pulse-4 { bottom: 18%; right: 18%; }
+.cmd-page .pulse-5 { bottom: 10%; left: 15%; }
+.cmd-page .pulse-6 { top: 48%; left: 3%; }
+.cmd-page .pulse-7 { bottom: 30%; left: 40%; }
+
+@keyframes pulse {
+  50% {
+    opacity: 0.45;
+    transform: scale(0.7);
+  }
+}
+
+.cmd-page .stats-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0;
+  border-block: 1px solid rgba(255, 255, 255, 0.07);
+  margin-bottom: 0;
+}
+
+.cmd-page .stat {
+  min-height: 112px;
+  padding: 22px;
+  border: 0;
+  border-right: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 0;
+  background: transparent;
+}
+
+.cmd-page .stat:last-child {
+  border-right: 0;
+}
+
+.cmd-page .section {
+  padding: 64px 0 40px;
+}
+
+.cmd-page .hazard-grid {
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+}
+
+.cmd-page .hazard-card {
+  border-radius: 0;
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.025), rgba(255, 255, 255, 0)),
+    #071522;
+  border: 1px solid #193149;
+  padding: 25px;
+  min-height: 225px;
+}
+
+.cmd-page .hazard-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 0;
+}
+
+.cmd-page .hazard-name {
+  font-size: 22px;
+  margin-top: 20px;
+}
+
+.cmd-page .risk-line {
+  height: 2px;
+  border-radius: 0;
+  background: #10263a;
+}
+
+.cmd-page .risk-line span {
+  border-radius: 0;
+  box-shadow: 0 0 10px var(--hazard-color);
+}
+
+.cmd-page .panel {
+  border-radius: 0;
+  background: #071522;
+  border: 1px solid #193149;
+  padding: 27px;
+}
+
+.cmd-page .alert-row {
+  border-radius: 0;
+  background: #091a2a;
+  border: 1px solid #193149;
+}
+
+.cmd-page .system-banner {
+  margin-top: 44px;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
+  border-block: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+@media (max-width: 1100px) {
+  .cmd-page .hero {
+    grid-template-columns: 1fr;
+  }
+
+  .cmd-page .hero-visual {
+    height: 480px;
+  }
+}
+
+@media (max-width: 800px) {
+  .cmd-page .stats-strip {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .cmd-page .hazard-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 550px) {
+  .cmd-page .stats-strip {
+    grid-template-columns: 1fr;
+  }
+
+  .cmd-page .stat {
+    border-right: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  }
+}
+
 /* ================= RESPONSIVE ================= */
 
 @media (max-width: 1100px) {

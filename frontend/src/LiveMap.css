@@ -215,6 +215,10 @@
   font-family: inherit;
 }
 
+.tactical-dark-tiles {
+  filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%) saturate(75%);
+}
+
 .leaflet-control-zoom a {
   background: #0b1322 !important;
   color: #d8f2ff !important;

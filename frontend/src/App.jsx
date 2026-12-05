@@ -1370,7 +1370,7 @@ function EnvironmentalMap({ hazard, nodeState, event }) {
   const tileUrl =
     layer === "satellite"
       ? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-      : "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png";
+      : "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 
   return (
     <div className="mini-leaflet-wrap">
@@ -1387,6 +1387,12 @@ function EnvironmentalMap({ hazard, nodeState, event }) {
         >
           Satellite
         </button>
+        <button
+          className={layer === "street" ? "active" : ""}
+          onClick={() => setLayer("street")}
+        >
+          Street
+        </button>
       </div>
 
       <MapContainer
@@ -1396,11 +1402,13 @@ function EnvironmentalMap({ hazard, nodeState, event }) {
         className="mini-leaflet-map"
       >
         <TileLayer
+          key={layer}
           url={tileUrl}
+          className={layer === "dark" ? "tactical-dark-tiles" : ""}
           attribution={
             layer === "satellite"
               ? "Esri World Imagery"
-              : "&copy; OpenStreetMap &copy; CARTO"
+              : "&copy; OpenStreetMap contributors"
           }
         />
         <Marker position={pos} icon={beaconIcon}>

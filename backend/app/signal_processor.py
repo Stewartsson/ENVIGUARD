@@ -61,8 +61,8 @@ CANONICAL_NODES: Dict[str, Dict[str, Any]] = {
         "alias_id": "NODE_05",
         "hazard": "landslide",
         "name": "Landslide Detection Node",
-        "latitude": 11.6650,
-        "longitude": 76.6250,
+        "latitude": 11.7800,
+        "longitude": 76.2200,
         "expected_sensors": ["soil_moisture", "rainfall", "vibration", "soil_tilt"],
     },
     "INDUSTRY_01": {
@@ -79,8 +79,8 @@ CANONICAL_NODES: Dict[str, Dict[str, Any]] = {
         "alias_id": "NODE_07",
         "hazard": "water_quality",
         "name": "Water Quality Detection Node",
-        "latitude": 10.9800,
-        "longitude": 76.9500,
+        "latitude": 10.6200,
+        "longitude": 77.6500,
         "expected_sensors": ["ph", "turbidity", "tds", "temperature", "dissolved_oxygen"],
     },
 }

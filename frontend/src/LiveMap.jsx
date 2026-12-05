@@ -35,18 +35,21 @@ L.Icon.Default.mergeOptions({
 const MAP_LAYERS = {
   tactical: {
     label: "Tactical Dark",
-    url: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-    attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
+    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    attribution: "&copy; OpenStreetMap contributors",
+    className: "tactical-dark-tiles",
   },
   satellite: {
     label: "Satellite",
     url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
     attribution: "Tiles &copy; Esri World Imagery",
+    className: "",
   },
   street: {
     label: "Street",
-    url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
     attribution: "&copy; OpenStreetMap contributors",
+    className: "",
   },
 };
 
@@ -129,8 +132,12 @@ function getCoordinates(item) {
 function createRadarBeaconIcon(node, risk) {
   const config = getHazardConfig(node?.hazard);
   const color = getRiskColor(risk);
-  const isOnline = Boolean(node?.online);
-  const badgeText = isOnline ? `${risk.toFixed(0)}%` : "WAIT";
+  const hasTelemetry = Boolean(
+    node?.online ||
+      Object.keys(node?.measurements || {}).length > 0 ||
+      Number(node?.risk_score || 0) > 0
+  );
+  const badgeText = hasTelemetry ? `${risk.toFixed(0)}%` : "WAIT";
   const pulseClass = risk >= 60 || node?.early_warning ? "beacon-alert" : "";
 
   return L.divIcon({
@@ -409,7 +416,12 @@ export default function LiveMap({
               scrollWheelZoom={true}
               className="leaflet-map"
             >
-              <TileLayer attribution={layerCfg.attribution} url={layerCfg.url} />
+              <TileLayer
+                key={mapStyle}
+                attribution={layerCfg.attribution}
+                url={layerCfg.url}
+                className={layerCfg.className}
+              />
 
               <MapViewUpdater items={filteredItems} selectedNode={selectedNode} />
 
@@ -606,6 +618,11 @@ export default function LiveMap({
               const riskLevel = node?.severity || getSeverityFromRisk(risk);
               const isSelected = selectedNode?.node_id === node?.node_id;
               const sensors = Object.entries(node?.measurements || {}).slice(0, 2);
+              const hasTelemetry = Boolean(
+                node?.online ||
+                  sensors.length > 0 ||
+                  Number(node?.risk_score || 0) > 0
+              );
 
               return (
                 <div
@@ -626,7 +643,8 @@ export default function LiveMap({
                   <div className="node-info">
                     <strong>{config.name}</strong>
                     <span>
-                      {node?.node_id || "--"} • {node?.online ? "LIVE" : "STANDBY"}
+                      {node?.node_id || "--"} •{" "}
+                      {node?.online ? "LIVE" : hasTelemetry ? "SYNCED" : "STANDBY"}
                     </span>
                     {sensors.length > 0 && (
                       <small className="node-sensor-mini">
@@ -644,10 +662,10 @@ export default function LiveMap({
 
                   <div className="node-risk">
                     <strong style={{ color: getRiskColor(risk) }}>
-                      {node?.online ? `${risk.toFixed(1)}%` : "--"}
+                      {hasTelemetry ? `${risk.toFixed(1)}%` : "--"}
                     </strong>
                     <span>
-                      {node?.online
+                      {hasTelemetry
                         ? `→ ${pred.toFixed(0)}% ${riskLevel}`
                         : "WAITING"}
                     </span>

@@ -1107,6 +1107,10 @@ button,
   z-index: 1;
 }
 
+.tactical-dark-tiles {
+  filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%) saturate(75%);
+}
+
 .mini-map-toggle {
   position: absolute;
   top: 10px;

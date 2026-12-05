@@ -250,8 +250,57 @@ def get_all_canonical_nodes(db: Session) -> List[Dict[str, Any]]:
     by_id = {row.node_id: row for row in rows}
     result: List[Dict[str, Any]] = []
 
-    for cid in CANONICAL_NODES:
-        result.append(serialize_node_state(by_id.get(cid), cid))
+    for cid, meta in CANONICAL_NODES.items():
+        row = by_id.get(cid)
+        if row is not None:
+            result.append(serialize_node_state(row, cid))
+            continue
+
+        # Backfill cleanly from existing EnvironmentalEvent or SensorReading if NodeState is empty
+        alias = meta.get("alias_id", cid)
+        last_ev = (
+            db.query(EnvironmentalEvent)
+            .filter(EnvironmentalEvent.node_id.in_([cid, alias]))
+            .order_by(desc(EnvironmentalEvent.last_updated), desc(EnvironmentalEvent.start_time))
+            .first()
+        )
+        last_rd = (
+            db.query(SensorReading)
+            .filter(SensorReading.node_id.in_([cid, alias]))
+            .order_by(desc(SensorReading.timestamp))
+            .first()
+        )
+
+        entry = serialize_node_state(None, cid)
+        if last_ev is not None:
+            entry.update({
+                "online": True,
+                "device_status": "historical_sync",
+                "data_source": "event_archive",
+                "risk_score": float(last_ev.risk_score or 0.0),
+                "predicted_risk": float(last_ev.risk_score or 0.0),
+                "severity": last_ev.severity or "SAFE",
+                "confidence": float(last_ev.confidence or 0.0),
+                "trend": last_ev.trend or "STABLE",
+                "direction": last_ev.trend or "STABLE",
+                "prediction": last_ev.prediction or entry["prediction"],
+                "measurements": last_ev.sensor_readings if isinstance(last_ev.sensor_readings, dict) else {},
+                "risk_history": last_ev.risk_history if isinstance(last_ev.risk_history, list) else [],
+                "latitude": last_ev.latitude if last_ev.latitude is not None else entry["latitude"],
+                "longitude": last_ev.longitude if last_ev.longitude is not None else entry["longitude"],
+                "last_seen": safe_iso(last_ev.last_updated or last_ev.start_time),
+            })
+        elif last_rd is not None:
+            entry.update({
+                "online": True,
+                "device_status": last_rd.device_status or "online",
+                "data_source": "sensor_archive",
+                "measurements": last_rd.measurements if isinstance(last_rd.measurements, dict) else {},
+                "latitude": last_rd.latitude if last_rd.latitude is not None else entry["latitude"],
+                "longitude": last_rd.longitude if last_rd.longitude is not None else entry["longitude"],
+                "last_seen": safe_iso(last_rd.timestamp),
+            })
+        result.append(entry)
 
     # Include any extra custom nodes beyond the 7 canonical ones
     for row in rows:

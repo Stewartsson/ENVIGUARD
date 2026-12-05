@@ -1,3 +1,4 @@
+from datetime import datetime
 import asyncio
 from typing import Any, Dict, List, Optional
 
@@ -8,7 +9,12 @@ from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
 from .database import Base, engine, get_db
-from .firebase_bridge import get_firebase_status, start_firebase_bridge
+from .firebase_bridge import (
+    fetch_reports_from_firebase,
+    get_firebase_status,
+    save_report_to_firebase,
+    start_firebase_bridge,
+)
 from .ingestion import (
     get_all_canonical_nodes,
     ingest_sensor_payload,
@@ -21,7 +27,7 @@ from .llm_engine import (
     generate_network_briefing,
     get_llm_status,
 )
-from .models import Alert, EnvironmentalEvent, NodeState, SensorReading
+from .models import Alert, EnvironmentalEvent, NodeState, ReportRecord, SensorReading
 from .prediction_engine import predict_risk
 from .signal_processor import normalize_node_id
 
@@ -389,6 +395,151 @@ def ai_chat(body: AIChatRequest, db: Session = Depends(get_db)):
         **result,
         "llm": get_llm_status(),
     }
+
+
+# ============================================================
+# PERSISTENT CLOUD REPORTS & DATABASE STORAGE STATUS
+# ============================================================
+
+@app.get("/api/storage/status")
+def storage_status(db: Session = Depends(get_db)):
+    return {
+        "firebase": get_firebase_status(),
+        "counts": {
+            "nodes": db.query(NodeState).count(),
+            "sensor_readings": db.query(SensorReading).count(),
+            "events": db.query(EnvironmentalEvent).count(),
+            "alerts": db.query(Alert).count(),
+            "reports": db.query(ReportRecord).count(),
+        },
+    }
+
+
+@app.get("/api/reports")
+def list_reports(db: Session = Depends(get_db)):
+    rows = (
+        db.query(ReportRecord)
+        .order_by(desc(ReportRecord.created_at))
+        .limit(50)
+        .all()
+    )
+    if not rows:
+        fb_items = fetch_reports_from_firebase()
+        return {"count": len(fb_items), "data": fb_items}
+
+    data = [
+        {
+            "id": r.id,
+            "report_key": r.report_key,
+            "title": r.title,
+            "overall_threat_level": r.overall_threat_level,
+            "total_events": r.total_events,
+            "total_alerts": r.total_alerts,
+            "online_nodes": r.online_nodes,
+            "summary": r.summary,
+            "content_text": r.content_text,
+            "snapshot": r.snapshot if isinstance(r.snapshot, dict) else {},
+            "created_at": safe_iso(r.created_at),
+        }
+        for r in rows
+    ]
+    return {"count": len(data), "data": data}
+
+
+@app.post("/api/reports")
+def create_report(db: Session = Depends(get_db)):
+    now = datetime.utcnow()
+    nodes = get_all_canonical_nodes(db)
+    events_count = db.query(EnvironmentalEvent).count()
+    alerts_rows = db.query(Alert).order_by(desc(Alert.created_at)).limit(20).all()
+    alerts_count = db.query(Alert).count()
+    online_count = sum(1 for n in nodes if n.get("online"))
+
+    alert_dicts = [
+        {
+            "node_id": a.node_id,
+            "hazard": a.hazard,
+            "level": a.level,
+            "risk_score": a.risk_score,
+            "message": a.message,
+        }
+        for a in alerts_rows
+    ]
+    briefing = generate_network_briefing(nodes, alert_dicts, force=False)
+    threat_level = briefing.get("overall_threat_level", "SAFE")
+
+    lines = [
+        "ENVIGUARD AI — ENVIRONMENTAL INTELLIGENCE REPORT",
+        f"Generated UTC: {now.isoformat()}Z",
+        f"Threat Level : {threat_level}",
+        f"Online Nodes : {online_count}/7",
+        f"Total Events : {events_count}",
+        f"Total Alerts : {alerts_count}",
+        "",
+        "EXECUTIVE AI SUMMARY",
+        "--------------------",
+        briefing.get("executive_summary", ""),
+        "",
+        "7-NODE TELEMETRY SNAPSHOT",
+        "-------------------------",
+    ]
+    for n in nodes:
+        lines.append(
+            f"{n.get('name')} ({n.get('node_id')}) — "
+            f"Risk: {float(n.get('risk_score') or 0):.1f}% | "
+            f"Predicted: {float(n.get('predicted_risk') or 0):.1f}% | "
+            f"Severity: {n.get('severity')} | Source: {n.get('data_source')}"
+        )
+
+    content_text = "\n".join(lines)
+    report_key = f"report_{now.strftime('%Y%m%d_%H%M%S_%f')}"
+    title = f"ENVIGUARD Snapshot — {threat_level} ({online_count}/7 Live)"
+    snapshot = {
+        "nodes": [
+            {
+                "node_id": n.get("node_id"),
+                "hazard": n.get("hazard"),
+                "risk_score": n.get("risk_score"),
+                "predicted_risk": n.get("predicted_risk"),
+                "severity": n.get("severity"),
+                "measurements": n.get("measurements"),
+            }
+            for n in nodes
+        ],
+        "briefing": briefing,
+    }
+
+    record = ReportRecord(
+        report_key=report_key,
+        title=title,
+        overall_threat_level=threat_level,
+        total_events=events_count,
+        total_alerts=alerts_count,
+        online_nodes=online_count,
+        summary=briefing.get("executive_summary", ""),
+        content_text=content_text,
+        snapshot=snapshot,
+        created_at=now,
+    )
+    db.add(record)
+    db.commit()
+    db.refresh(record)
+
+    out = {
+        "id": record.id,
+        "report_key": report_key,
+        "title": title,
+        "overall_threat_level": threat_level,
+        "total_events": events_count,
+        "total_alerts": alerts_count,
+        "online_nodes": online_count,
+        "summary": record.summary,
+        "content_text": content_text,
+        "snapshot": snapshot,
+        "created_at": safe_iso(record.created_at),
+    }
+    save_report_to_firebase(out)
+    return {"status": "saved", "report": out}
 
 
 # ============================================================

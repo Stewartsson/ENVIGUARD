@@ -29,9 +29,11 @@ from .signal_processor import (
 
 METADATA_KEYS = {
     "node_id",
+    "node",
     "hazard",
     "timestamp",
     "last_updated",
+    "last_update",
     "created_at",
     "latitude",
     "longitude",
@@ -43,11 +45,18 @@ METADATA_KEYS = {
     "device",
     "device_status",
     "status",
+    "severity",
+    "risk",
+    "active",
+    "description",
     "source",
     "data_source",
     "name",
     "location_name",
     "measurements",
+    "sensors",
+    "sensor_readings",
+    "updated_by",
 }
 
 
@@ -58,12 +67,12 @@ class LiveBroadcastManager:
         self.clients: List[Any] = []
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._lock = threading.Lock()
-        self._firebase_ai_writer: Optional[Callable[[str, Dict[str, Any]], None]] = None
+        self._firebase_ai_writer: Optional[Callable[..., None]] = None
 
     def set_loop(self, loop: asyncio.AbstractEventLoop) -> None:
         self._loop = loop
 
-    def set_firebase_ai_writer(self, writer: Optional[Callable[[str, Dict[str, Any]], None]]) -> None:
+    def set_firebase_ai_writer(self, writer: Optional[Callable[..., None]]) -> None:
         self._firebase_ai_writer = writer
 
     async def connect(self, websocket: Any) -> None:
@@ -98,10 +107,16 @@ class LiveBroadcastManager:
             except Exception:
                 pass
 
-    def sync_ai_to_firebase(self, node_id: str, node_dict: Dict[str, Any]) -> None:
+    def sync_ai_to_firebase(
+        self,
+        node_id: str,
+        node_dict: Dict[str, Any],
+        event_dict: Optional[Dict[str, Any]] = None,
+        alert_dict: Optional[Dict[str, Any]] = None,
+    ) -> None:
         if self._firebase_ai_writer is not None:
             try:
-                self._firebase_ai_writer(node_id, node_dict)
+                self._firebase_ai_writer(node_id, node_dict, event_dict, alert_dict)
             except Exception:
                 pass
 
@@ -139,17 +154,15 @@ def parse_timestamp(value: Any) -> datetime:
 
 def extract_measurements(payload: Dict[str, Any]) -> Dict[str, Any]:
     measurements: Dict[str, Any] = {}
-    nested = payload.get("measurements")
-    if isinstance(nested, dict):
-        measurements.update(nested)
-    nested_readings = payload.get("sensor_readings")
-    if isinstance(nested_readings, dict):
-        for k, v in nested_readings.items():
-            measurements.setdefault(k, v)
+    for container_key in ("measurements", "sensors", "sensor_readings"):
+        nested = payload.get(container_key)
+        if isinstance(nested, dict):
+            for k, v in nested.items():
+                measurements.setdefault(k, v)
 
     # Also capture any numeric/bool top-level sensor keys sent directly by ESP/Arduino
     for key, val in payload.items():
-        if key in METADATA_KEYS or key == "sensor_readings":
+        if key in METADATA_KEYS:
             continue
         if isinstance(val, (int, float, bool)):
             measurements[key] = val
@@ -323,7 +336,7 @@ def ingest_sensor_payload(
     if not isinstance(payload, dict):
         payload = {}
 
-    raw_node_id = payload.get("node_id")
+    raw_node_id = payload.get("node_id") or payload.get("node")
     raw_hazard = payload.get("hazard")
     node_id = normalize_node_id(raw_node_id, raw_hazard)
     hazard = normalize_hazard(raw_hazard, node_id)
@@ -587,14 +600,53 @@ def ingest_sensor_payload(
 
     serialized_node = serialize_node_state(node_state, node_id)
 
-    # 7. Push real-time WebSocket update & optional Firebase AI state writeback
+    event_sync_dict = None
+    if event is not None:
+        event_sync_dict = {
+            "id": event.id,
+            "node_id": event.node_id,
+            "hazard": event.hazard,
+            "severity": event.severity,
+            "risk_score": event.risk_score,
+            "peak_risk_score": event.peak_risk_score,
+            "confidence": event.confidence,
+            "trend": event.trend,
+            "status": event.status,
+            "prediction": event.prediction,
+            "latitude": event.latitude,
+            "longitude": event.longitude,
+            "start_time": safe_iso(event.start_time),
+            "last_updated": safe_iso(event.last_updated),
+            "sensor_readings": event.sensor_readings,
+        }
+
+    alert_sync_dict = None
+    if alert_obj is not None:
+        alert_sync_dict = {
+            "id": alert_obj.id,
+            "event_id": alert_obj.event_id,
+            "node_id": alert_obj.node_id,
+            "node": alert_obj.node_id,
+            "hazard": alert_obj.hazard,
+            "level": alert_obj.level,
+            "severity": alert_obj.level,
+            "priority": alert_obj.priority,
+            "risk_score": alert_obj.risk_score,
+            "risk": alert_obj.risk_score,
+            "message": alert_obj.message,
+            "active": True,
+            "timestamp": safe_iso(alert_obj.created_at),
+            "created_at": safe_iso(alert_obj.created_at),
+        }
+
+    # 7. Push real-time WebSocket update & persist to Firebase RTDB storage
     ws_manager.broadcast_sync({
         "type": "node_update",
         "node": serialized_node,
         "event_id": event_id,
         "alert_created": alert_obj is not None,
     })
-    ws_manager.sync_ai_to_firebase(node_id, serialized_node)
+    ws_manager.sync_ai_to_firebase(node_id, serialized_node, event_sync_dict, alert_sync_dict)
 
     return {
         "status": "success",

@@ -6,6 +6,7 @@ import {
   subscribeToAIPredictions,
   subscribeToAllNodes,
   subscribeToEnviguardSensors,
+  subscribeToHazards,
   subscribeToSensorsRoot,
 } from "./firebase";
 import { SEVEN_NODES, normalizeHazard, normalizeNodeId } from "./riskEngine";
@@ -122,6 +123,18 @@ export function useEnviguardRealtime() {
       for (const entry of parsedEntries) {
         const cid = entry.node_id;
         const existing = next[cid] || {};
+        const incomingTs = entry.raw_timestamp ? new Date(entry.raw_timestamp).getTime() : 0;
+        const existingTs = existing.last_seen ? new Date(existing.last_seen).getTime() : 0;
+        if (
+          existing.online &&
+          existingTs &&
+          incomingTs &&
+          !Number.isNaN(incomingTs) &&
+          !Number.isNaN(existingTs) &&
+          incomingTs < existingTs
+        ) {
+          continue;
+        }
         next[cid] = {
           ...existing,
           node_id: cid,
@@ -143,11 +156,11 @@ export function useEnviguardRealtime() {
       return next;
     });
 
-    // Forward changed Firebase packets to FastAPI AI engine if backend bridge
-    // doesn't yet have admin credentials configured, ensuring AI risk + prediction
-    // stay 100% synced even during setup.
+    // Forward changed hardware Firebase packets to FastAPI AI engine, skipping
+    // backend-authored snapshots (updated_by === "enviguard_backend") to prevent echo loops.
     for (const entry of parsedEntries) {
-      const sig = JSON.stringify(entry.measurements) + String(entry.last_updated || "");
+      if (entry.updated_by === "enviguard_backend") continue;
+      const sig = JSON.stringify(entry.measurements) + String(entry.raw_timestamp || "");
       if (forwardSeenRef.current[entry.node_id] === sig) continue;
       forwardSeenRef.current[entry.node_id] = sig;
       axios
@@ -277,10 +290,11 @@ export function useEnviguardRealtime() {
     };
   }, [mergeServerNodes, refreshAll]);
 
-  // 3. Firebase RTDB live hardware listeners (/nodes, /enviguard/sensors, /sensors, /ai_predictions)
+  // 3. Firebase RTDB live hardware listeners (/hazards, /nodes, /enviguard/sensors, /sensors, /ai_predictions)
   useEffect(() => {
     const unsubs = [
       subscribeToAllNodes(mergeFirebaseSnapshot, () => setFirebaseLive(false)),
+      subscribeToHazards(mergeFirebaseSnapshot, () => {}),
       subscribeToEnviguardSensors(mergeFirebaseSnapshot, () => {}),
       subscribeToSensorsRoot(mergeFirebaseSnapshot, () => {}),
       subscribeToAIPredictions((preds) => {

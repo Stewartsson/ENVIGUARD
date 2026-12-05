@@ -52,9 +52,11 @@ export const NODE_CONFIG = {
 
 const RESERVED_KEYS = new Set([
   "node_id",
+  "node",
   "hazard",
   "timestamp",
   "last_updated",
+  "last_update",
   "created_at",
   "latitude",
   "longitude",
@@ -69,16 +71,29 @@ const RESERVED_KEYS = new Set([
   "location_name",
   "measurements",
   "sensor_readings",
+  "sensors",
+  "risk",
+  "severity",
+  "active",
+  "description",
+  "updated_by",
 ]);
 
 export function normalizeFirebaseNodeEntry(key, raw) {
   if (!raw || typeof raw !== "object") return null;
 
-  const nodeId = normalizeNodeId(raw.node_id || key, raw.hazard);
-  const hazard = normalizeHazard(raw.hazard || (NODE_CONFIG[key] && NODE_CONFIG[key].hazard) || "");
+  const rawKey = raw.node_id || raw.node || key;
+  const nodeId = normalizeNodeId(rawKey, raw.hazard || key);
+  const hazard = normalizeHazard(
+    raw.hazard ||
+      (NODE_CONFIG[nodeId] && NODE_CONFIG[nodeId].hazard) ||
+      (NODE_CONFIG[key] && NODE_CONFIG[key].hazard) ||
+      ""
+  );
   const measurements = {
     ...(typeof raw.measurements === "object" && raw.measurements ? raw.measurements : {}),
     ...(typeof raw.sensor_readings === "object" && raw.sensor_readings ? raw.sensor_readings : {}),
+    ...(typeof raw.sensors === "object" && raw.sensors ? raw.sensors : {}),
   };
 
   for (const [k, v] of Object.entries(raw)) {
@@ -90,6 +105,8 @@ export function normalizeFirebaseNodeEntry(key, raw) {
     }
   }
 
+  const rawTimestamp = raw.last_updated || raw.last_update || raw.timestamp || null;
+
   return {
     node_id: nodeId,
     hazard,
@@ -99,7 +116,9 @@ export function normalizeFirebaseNodeEntry(key, raw) {
     longitude: raw.longitude ?? raw.lng ?? raw.location?.longitude ?? null,
     battery: raw.battery ?? raw.device?.battery ?? null,
     device_status: raw.device_status || raw.status || "online",
-    last_updated: raw.last_updated || raw.timestamp || Date.now(),
+    raw_timestamp: rawTimestamp,
+    last_updated: rawTimestamp || Date.now(),
+    updated_by: raw.updated_by || null,
     data_source: "firebase_rtdb",
   };
 }
@@ -221,6 +240,9 @@ export const subscribeToEnviguardSensors = (callback, onError = null) =>
 export const subscribeToSensorsRoot = (callback, onError = null) =>
   _subscribePath("sensors", callback, {}, onError);
 
+export const subscribeToHazards = (callback, onError = null) =>
+  _subscribePath("hazards", callback, {}, onError);
+
 export const subscribeToAIPredictions = (callback, onError = null) =>
   _subscribePath("ai_predictions", callback, {}, onError);
 
@@ -229,6 +251,14 @@ export const subscribeToAlerts = (callback) =>
 
 export const subscribeToEvents = (callback) =>
   _subscribePath("events", callback, {});
+
+export const subscribeToReports = (callback, onError = null) =>
+  _subscribePath("reports", callback, {}, onError);
+
+export const subscribeToSensorHistory = (nodeId, callback, onError = null) => {
+  if (!nodeId) return () => {};
+  return _subscribePath(`sensor_history/${nodeId}`, callback, {}, onError);
+};
 
 export const updateNodeStatus = async (nodeId, status) => {
   try {

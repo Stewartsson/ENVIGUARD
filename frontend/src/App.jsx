@@ -18,6 +18,8 @@ import {
   CheckCircle2,
   ChevronRight,
   Cpu,
+  Database,
+  Download,
   Droplets,
   Factory,
   FileText,
@@ -60,6 +62,7 @@ import LiveMap from "./LiveMap";
 import EventsPageLive from "./EventsPage";
 import AnalystPageLive from "./AnalystPage";
 import API from "./api";
+import { subscribeToReports } from "./services/firebase";
 import { useEnviguardRealtime } from "./services/realtimeClient";
 import {
   SEVEN_NODES,
@@ -133,6 +136,7 @@ function App() {
     backendOnline,
     wsConnected,
     firebaseLive,
+    firebaseStatus,
     llmStatus,
     loading,
     refreshAll,
@@ -483,6 +487,9 @@ function App() {
                   events={events}
                   alerts={alerts}
                   hazards={HAZARDS}
+                  backendOnline={backendOnline}
+                  firebaseLive={firebaseLive}
+                  firebaseStatus={firebaseStatus}
                 />
               }
             />
@@ -1599,8 +1606,91 @@ function AlertsPage({ alerts, onOpenHazard }) {
    REPORTS
 ========================================================= */
 
-function ReportsPage({ nodesById, events, alerts, hazards }) {
-  const generateReport = () => {
+function ReportsPage({
+  nodesById,
+  events,
+  alerts,
+  hazards,
+  backendOnline,
+  firebaseLive,
+  firebaseStatus,
+}) {
+  const [savedReports, setSavedReports] = useState([]);
+  const [storageInfo, setStorageInfo] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [saveMessage, setSaveMessage] = useState("");
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadReportsAndStatus() {
+      try {
+        const [reportsRes, statusRes] = await Promise.allSettled([
+          axios.get(`${API}/reports?limit=25`),
+          axios.get(`${API}/storage/status`),
+        ]);
+        if (!active) return;
+
+        if (reportsRes.status === "fulfilled") {
+          const rows = Array.isArray(reportsRes.value?.data?.data)
+            ? reportsRes.value.data.data
+            : [];
+          setSavedReports(rows);
+        }
+        if (statusRes.status === "fulfilled") {
+          setStorageInfo(statusRes.value?.data || null);
+        }
+      } catch {
+        // Non-fatal; RTDB listener continues to populate reports when configured
+      }
+    }
+
+    loadReportsAndStatus();
+
+    const unsubReports = subscribeToReports((raw) => {
+      if (!active || !raw || typeof raw !== "object") return;
+      const incoming = Object.entries(raw)
+        .filter(([, val]) => val && typeof val === "object")
+        .map(([key, val]) => ({
+          ...val,
+          report_key: val.report_key || key,
+        }))
+        .sort((a, b) =>
+          String(b.created_at || "").localeCompare(String(a.created_at || ""))
+        );
+
+      if (incoming.length === 0) return;
+      setSavedReports((prev) => {
+        const merged = new Map();
+        for (const item of prev) {
+          if (item?.report_key) merged.set(item.report_key, item);
+        }
+        for (const item of incoming) {
+          if (item?.report_key) merged.set(item.report_key, item);
+        }
+        return Array.from(merged.values()).sort((a, b) =>
+          String(b.created_at || "").localeCompare(String(a.created_at || ""))
+        );
+      });
+    });
+
+    return () => {
+      active = false;
+      if (typeof unsubReports === "function") unsubReports();
+    };
+  }, []);
+
+  const downloadTextFile = (filename, content) => {
+    const blob = new Blob([content], { type: "text/plain" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const buildLocalReportText = () => {
     const lines = [
       "ENVIGUARD AI",
       "MULTI-HAZARD ENVIRONMENTAL INTELLIGENCE REPORT",
@@ -1626,36 +1716,81 @@ function ReportsPage({ nodesById, events, alerts, hazards }) {
         }`
       );
     });
-
-    const blob = new Blob([lines.join("\n")], { type: "text/plain" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "enviguard-environmental-report.txt";
-    link.click();
-    URL.revokeObjectURL(url);
+    return lines.join("\n");
   };
+
+  const generateAndSaveReport = async () => {
+    setSaving(true);
+    setSaveMessage("");
+    try {
+      const res = await axios.post(`${API}/reports`);
+      const report = res?.data?.report;
+      if (report) {
+        setSavedReports((prev) => {
+          const filtered = prev.filter(
+            (item) => item.report_key !== report.report_key
+          );
+          return [report, ...filtered];
+        });
+        downloadTextFile(
+          `enviguard-${report.report_key}.txt`,
+          report.content_text || buildLocalReportText()
+        );
+        setSaveMessage(
+          firebaseStatus?.connected || firebaseLive
+            ? "Saved to Firebase RTDB (/reports) + SQLite and downloaded."
+            : "Saved to backend database and downloaded."
+        );
+        try {
+          const statusRes = await axios.get(`${API}/storage/status`);
+          setStorageInfo(statusRes?.data || null);
+        } catch {
+          // Ignore secondary refresh error
+        }
+      } else {
+        downloadTextFile("enviguard-environmental-report.txt", buildLocalReportText());
+      }
+    } catch {
+      downloadTextFile("enviguard-environmental-report.txt", buildLocalReportText());
+      setSaveMessage(
+        "Backend unreachable — downloaded local client snapshot only."
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const fbConnected = Boolean(
+    storageInfo?.firebase?.connected ?? firebaseStatus?.connected ?? firebaseLive
+  );
+  const readingCount = storageInfo?.counts?.sensor_readings ?? "--";
 
   return (
     <div className="page">
       <PageTitle
-        eyebrow="ENVIRONMENTAL INTELLIGENCE REPORTING"
+        eyebrow="ENVIRONMENTAL INTELLIGENCE & CLOUD ARCHIVE"
         title="Report Center"
-        subtitle="Generate a snapshot of current ENVIGUARD 7-node live telemetry, forecasts, and alerts."
+        subtitle="Generate, archive to Firebase RTDB (/reports), and download 7-node multi-hazard intelligence snapshots."
       />
 
       <div className="report-grid">
         <div className="report-card">
           <FileText size={28} />
-          <h3>Environmental Report</h3>
+          <h3>Cloud Environmental Report</h3>
           <p>
-            Download a text report containing live seven-hazard risk scores,
-            predicted escalation, event counts, and alert summary.
+            Capture live seven-hazard risk scores, predicted escalation,
+            events, and alerts — archived persistently in Firebase RTDB and
+            exported as a .txt brief.
           </p>
-          <button className="primary-btn" onClick={generateReport}>
+          <button
+            className="primary-btn"
+            onClick={generateAndSaveReport}
+            disabled={saving}
+          >
             <FileText size={16} />
-            Generate Report
+            {saving ? "Saving Snapshot..." : "Generate & Save Cloud Report"}
           </button>
+          {saveMessage && <div className="report-save-note">{saveMessage}</div>}
         </div>
 
         <div className="report-card">
@@ -1663,15 +1798,90 @@ function ReportsPage({ nodesById, events, alerts, hazards }) {
           <h3>Network Statistics</h3>
           <div className="report-number">{events.length}</div>
           <span>TOTAL EVENTS DETECTED</span>
+          <div className="report-submetric">
+            Alerts active/logged: <strong>{alerts.length}</strong>
+          </div>
         </div>
 
         <div className="report-card">
-          <Bell size={28} />
-          <h3>Alert Statistics</h3>
-          <div className="report-number">{alerts.length}</div>
-          <span>TOTAL ALERTS GENERATED</span>
+          <Database size={28} />
+          <h3>Firebase RTDB Archive</h3>
+          <div className="report-number">{savedReports.length}</div>
+          <span>PERSISTED CLOUD REPORTS</span>
+          <div className="report-submetric">
+            RTDB Sync:{" "}
+            <strong className={fbConnected ? "text-ok" : "text-warn"}>
+              {fbConnected ? "CONNECTED" : backendOnline ? "REST BRIDGE" : "OFFLINE"}
+            </strong>{" "}
+            · Stored Readings: <strong>{readingCount}</strong>
+          </div>
         </div>
       </div>
+
+      <section className="panel saved-reports-panel">
+        <div className="saved-reports-header">
+          <div>
+            <h3>Saved Cloud Reports (/reports)</h3>
+            <p>
+              Persisted across server restarts via Firebase Realtime Database
+              ({storageInfo?.firebase?.rtdb_url || "envi-guard-default-rtdb"})
+            </p>
+          </div>
+          <span className="pill-badge">
+            {savedReports.length} {savedReports.length === 1 ? "Report" : "Reports"}
+          </span>
+        </div>
+
+        {savedReports.length === 0 ? (
+          <EmptyState
+            icon={<FileText size={28} />}
+            text="No saved reports yet — click Generate & Save Cloud Report to archive a snapshot."
+          />
+        ) : (
+          <div className="saved-reports-list">
+            {savedReports.map((rep) => (
+              <div className="saved-report-row" key={rep.report_key || rep.id}>
+                <div className="saved-report-main">
+                  <div className="saved-report-title-row">
+                    <strong>{rep.title || "ENVIGUARD Snapshot Report"}</strong>
+                    <span
+                      className={`severity-tag ${(
+                        rep.overall_threat_level || "safe"
+                      ).toLowerCase()}`}
+                    >
+                      {rep.overall_threat_level || "SAFE"}
+                    </span>
+                  </div>
+                  <p>{rep.summary || "7-node multi-hazard telemetry snapshot"}</p>
+                  <div className="saved-report-meta">
+                    <span>Key: {rep.report_key}</span>
+                    <span>Nodes: {rep.online_nodes ?? "--"}/7</span>
+                    <span>Events: {rep.total_events ?? 0}</span>
+                    <span>Alerts: {rep.total_alerts ?? 0}</span>
+                    <span>
+                      {rep.created_at
+                        ? new Date(rep.created_at).toLocaleString()
+                        : "Recent"}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  className="secondary-btn"
+                  onClick={() =>
+                    downloadTextFile(
+                      `enviguard-${rep.report_key || "snapshot"}.txt`,
+                      rep.content_text || buildLocalReportText()
+                    )
+                  }
+                >
+                  <Download size={14} />
+                  Download .txt
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

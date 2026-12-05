@@ -3,6 +3,7 @@ import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta
+from unittest.mock import patch
 
 # Use an isolated temporary SQLite database before importing app modules
 _tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
@@ -30,20 +31,27 @@ db_mod.engine = test_engine
 db_mod.SessionLocal = TestSessionLocal
 
 from app.firebase_bridge import _dispatch_snapshot
-from app.ingestion import get_all_canonical_nodes, ingest_sensor_payload
+from app.ingestion import (
+    extract_measurements,
+    get_all_canonical_nodes,
+    ingest_sensor_payload,
+)
 from app.main import (
     AIChatRequest,
     ai_analyze_node,
     ai_chat,
     ai_network_briefing,
     ai_status,
+    create_report,
     get_alerts,
     get_events,
     get_node_prediction,
     get_nodes,
     get_prediction,
     health,
+    list_reports,
     receive_sensor_data,
+    storage_status,
 )
 from app.signal_processor import normalize_hazard, normalize_node_id
 
@@ -196,6 +204,82 @@ class TestEnviguardPipeline(unittest.TestCase):
             self.assertIn("llm", status)
             self.assertIn("firebase", status)
             self.assertEqual(health()["version"], "3.0.0")
+        finally:
+            db.close()
+
+    def test_hazards_rtdb_schema_flow_rate_and_cloud_reports(self):
+        # 1. Flood flow_rate extraction & end-to-end ingestion with "node" + "sensors"
+        flood_payload = {
+            "node": "RIVER_01",
+            "hazard": "flood",
+            "sensors": {
+                "water_level": 71.0,
+                "rainfall": 58.0,
+                "flow_rate": 4.2,
+            },
+        }
+        extracted = extract_measurements(flood_payload)
+        self.assertAlmostEqual(extracted["flow_rate"], 4.2)
+
+        db = TestSessionLocal()
+        try:
+            flood_res = ingest_sensor_payload(flood_payload, db, source="firebase_rtdb")
+            self.assertEqual(flood_res["node_id"], "RIVER_01")
+            self.assertEqual(flood_res["hazard"], "flood")
+        finally:
+            db.close()
+
+        # 2. /hazards RTDB structure using "node" + "sensors" + "last_update"
+        _dispatch_snapshot(
+            {
+                "air_pollution": {
+                    "node": "CITY_01",
+                    "last_update": datetime.utcnow().isoformat(),
+                    "sensors": {
+                        "pm25": 95.0,
+                        "pm10": 140.0,
+                        "aqi": 175.0,
+                        "co": 4.2,
+                    },
+                },
+                "chemical_leak": {
+                    "node": "INDUSTRY_01",
+                    "last_update": datetime.utcnow().isoformat(),
+                    "sensors": {
+                        "lpg_ppm": 650.0,
+                        "co_gas": 62.0,
+                        "voc_ppm": 48.0,
+                    },
+                },
+            },
+            "/hazards",
+        )
+
+        db = TestSessionLocal()
+        try:
+            nodes_resp = get_nodes(db=db)
+            by_id = {n["node_id"]: n for n in nodes_resp["data"]}
+            self.assertAlmostEqual(by_id["RIVER_01"]["measurements"]["flow_rate"], 4.2)
+            self.assertTrue(by_id["CITY_01"]["online"])
+            self.assertTrue(by_id["INDUSTRY_01"]["online"])
+            self.assertAlmostEqual(by_id["CITY_01"]["measurements"]["pm25"], 95.0)
+            self.assertAlmostEqual(by_id["INDUSTRY_01"]["measurements"]["gas"], 650.0)
+            self.assertAlmostEqual(by_id["INDUSTRY_01"]["measurements"]["voc"], 48.0)
+
+            # 3. Persistent reports & storage status endpoints (Firebase writes mocked offline)
+            with patch("app.main.save_report_to_firebase", return_value=True) as mock_save:
+                created = create_report(db=db)
+                self.assertEqual(created["status"], "saved")
+                self.assertIn("report_key", created["report"])
+                mock_save.assert_called_once()
+
+            reports_resp = list_reports(db=db)
+            self.assertGreaterEqual(reports_resp["count"], 1)
+            self.assertEqual(reports_resp["data"][0]["report_key"], created["report"]["report_key"])
+
+            store = storage_status(db=db)
+            self.assertIn("firebase", store)
+            self.assertGreaterEqual(store["counts"]["reports"], 1)
         finally:
             db.close()
 

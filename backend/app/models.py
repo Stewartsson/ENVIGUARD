@@ -130,3 +130,24 @@ class NodeState(Base):
 
     last_seen = Column(DateTime)
     updated_at = Column(DateTime)
+
+
+# ============================================================
+# CLOUD INTELLIGENCE REPORTS (SQLite + Firebase RTDB /reports)
+# ============================================================
+
+class ReportRecord(Base):
+
+    __tablename__ = "reports"
+
+    id = Column(Integer, primary_key=True, index=True)
+    report_key = Column(String, unique=True, index=True)
+    title = Column(String)
+    overall_threat_level = Column(String)
+    total_events = Column(Integer, default=0)
+    total_alerts = Column(Integer, default=0)
+    online_nodes = Column(Integer, default=0)
+    summary = Column(String)
+    content_text = Column(String)
+    snapshot = Column(JSON)
+    created_at = Column(DateTime)

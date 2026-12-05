@@ -1,0 +1,29 @@
+{
+  "rules": {
+    ".read": true,
+    ".write": true,
+    "hazards": {
+      ".indexOn": ["node", "status", "risk"]
+    },
+    "nodes": {
+      ".indexOn": ["hazard", "risk_score", "last_seen"]
+    },
+    "sensor_history": {
+      "$node_id": {
+        ".indexOn": ["timestamp"]
+      }
+    },
+    "events": {
+      ".indexOn": ["node_id", "last_updated", "status", "severity"]
+    },
+    "alerts": {
+      ".indexOn": ["node_id", "created_at", "timestamp", "level", "severity"]
+    },
+    "ai_predictions": {
+      ".indexOn": ["hazard", "risk_score", "updated_at"]
+    },
+    "reports": {
+      ".indexOn": ["created_at"]
+    }
+  }
+}

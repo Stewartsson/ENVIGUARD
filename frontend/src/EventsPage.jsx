@@ -114,7 +114,7 @@ function normalizeEvents(result) {
   return [];
 }
 
-export default function EventsPage() {
+export default function EventsPage({ onInvestigate }) {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -937,6 +937,21 @@ export default function EventsPage() {
                       )}
                 </p>
 
+              </div>
+            )}
+
+            {onInvestigate && selectedEvent.node_id && (
+              <div style={{ marginTop: "16px", display: "flex", justifyContent: "flex-end" }}>
+                <button
+                  className="events-refresh"
+                  onClick={() => {
+                    const nid = selectedEvent.node_id;
+                    setSelectedEvent(null);
+                    onInvestigate(nid);
+                  }}
+                >
+                  Investigate Full Node Telemetry →
+                </button>
               </div>
             )}
 

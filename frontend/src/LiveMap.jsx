@@ -3,6 +3,7 @@ import {
   Circle,
   MapContainer,
   Marker,
+  Polyline,
   Popup,
   TileLayer,
   useMap,
@@ -13,11 +14,12 @@ import "leaflet/dist/leaflet.css";
 import "./LiveMap.css";
 
 import API from "./api";
-import { SEVEN_NODES, getSeverityFromRisk, normalizeHazard } from "./services/riskEngine";
-
-/* =========================================================
-   ENVIGUARD LEAFLET ICON FIX
-========================================================= */
+import {
+  SEVEN_NODES,
+  formatParameterUnit,
+  getSeverityFromRisk,
+  normalizeHazard,
+} from "./services/riskEngine";
 
 delete L.Icon.Default.prototype._getIconUrl;
 
@@ -29,6 +31,24 @@ L.Icon.Default.mergeOptions({
   shadowUrl:
     "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png",
 });
+
+const MAP_LAYERS = {
+  tactical: {
+    label: "Tactical Dark",
+    url: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+    attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
+  },
+  satellite: {
+    label: "Satellite",
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    attribution: "Tiles &copy; Esri World Imagery",
+  },
+  street: {
+    label: "Street",
+    url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+    attribution: "&copy; OpenStreetMap contributors",
+  },
+};
 
 const HAZARDS = Object.fromEntries(
   SEVEN_NODES.map((n) => [
@@ -54,10 +74,10 @@ function getRiskValue(item) {
 
 function getRiskColor(risk) {
   const value = Number(risk || 0);
-  if (value >= 80) return "#ff3b4d";
-  if (value >= 60) return "#ff9f1c";
-  if (value >= 35) return "#ffd166";
-  return "#22c55e";
+  if (value >= 80) return "#f43f5e";
+  if (value >= 60) return "#f59e0b";
+  if (value >= 35) return "#eab308";
+  return "#10b981";
 }
 
 function getHazardConfig(hazard) {
@@ -106,44 +126,67 @@ function getCoordinates(item) {
   return [lat, lng];
 }
 
-function createHazardIcon(hazard, risk) {
-  const config = getHazardConfig(hazard);
+function createRadarBeaconIcon(node, risk) {
+  const config = getHazardConfig(node?.hazard);
   const color = getRiskColor(risk);
+  const isOnline = Boolean(node?.online);
+  const badgeText = isOnline ? `${risk.toFixed(0)}%` : "WAIT";
+  const pulseClass = risk >= 60 || node?.early_warning ? "beacon-alert" : "";
 
   return L.divIcon({
     className: "enviguard-marker-wrapper",
     html: `
-      <div
-        class="enviguard-marker"
-        style="
-          --marker-color: ${color};
-          border-color: ${color};
-          box-shadow:
-            0 0 0 5px ${color}22,
-            0 0 25px ${color}88;
-        "
-      >
-        <span>${config.icon}</span>
+      <div class="radar-beacon ${pulseClass}" style="--marker-color: ${color};">
+        <div class="beacon-pulse"></div>
+        <div class="beacon-core">
+          <span>${config.icon}</span>
+        </div>
+        <div class="beacon-tag">
+          <strong>${node?.node_id || "NODE"}</strong>
+          <em>${badgeText}</em>
+        </div>
       </div>
     `,
-    iconSize: [48, 48],
-    iconAnchor: [24, 24],
+    iconSize: [110, 66],
+    iconAnchor: [55, 24],
     popupAnchor: [0, -24],
   });
 }
 
-function MapViewUpdater({ items }) {
+function createHubIcon() {
+  return L.divIcon({
+    className: "enviguard-marker-wrapper",
+    html: `
+      <div class="hub-beacon">
+        <span>🛡️</span>
+        <small>HUB</small>
+      </div>
+    `,
+    iconSize: [52, 42],
+    iconAnchor: [26, 21],
+  });
+}
+
+function MapViewUpdater({ items, selectedNode }) {
   const map = useMap();
 
   useEffect(() => {
+    if (selectedNode) {
+      const coords = getCoordinates(selectedNode);
+      if (coords) {
+        map.flyTo(coords, Math.max(map.getZoom(), 9), { duration: 0.7 });
+      }
+      return;
+    }
+
     const points = items.map((item) => getCoordinates(item)).filter(Boolean);
     if (!points.length) return;
     if (points.length === 1) {
       map.setView(points[0], 12, { animate: true });
       return;
     }
-    map.fitBounds(points, { padding: [50, 50], maxZoom: 13, animate: true });
-  }, [items, map]);
+    map.fitBounds(points, { padding: [55, 55], maxZoom: 12, animate: true });
+  }, [items, selectedNode, map]);
 
   return null;
 }
@@ -153,6 +196,7 @@ export default function LiveMap({
   backendOnline = true,
   wsConnected = false,
   firebaseLive = false,
+  onInvestigate,
 }) {
   const hasSharedNodes = Array.isArray(sharedNodes) && sharedNodes.length > 0;
   const [fallbackNodes, setFallbackNodes] = useState([]);
@@ -160,6 +204,12 @@ export default function LiveMap({
   const [error, setError] = useState("");
   const [lastUpdated, setLastUpdated] = useState(() => new Date());
   const [selectedNode, setSelectedNode] = useState(null);
+
+  // Map design controls
+  const [mapStyle, setMapStyle] = useState("tactical");
+  const [showMesh, setShowMesh] = useState(true);
+  const [showZones, setShowZones] = useState(true);
+  const [nodeFilter, setNodeFilter] = useState("ALL");
 
   const fetchNodes = async () => {
     try {
@@ -203,13 +253,31 @@ export default function LiveMap({
   const effectiveLoading = hasSharedNodes ? false : loading;
   const effectiveError = hasSharedNodes ? "" : error;
 
-  const mapItems = useMemo(() => {
-    const list =
-      Array.isArray(sharedNodes) && sharedNodes.length > 0
-        ? sharedNodes
-        : fallbackNodes;
-    return list;
-  }, [sharedNodes, fallbackNodes]);
+  const mapItems = useMemo(
+    () => (hasSharedNodes ? sharedNodes : fallbackNodes),
+    [hasSharedNodes, sharedNodes, fallbackNodes]
+  );
+
+  const filteredItems = useMemo(() => {
+    if (nodeFilter === "ALERT") {
+      return mapItems.filter((n) => getRiskValue(n) >= 60);
+    }
+    if (nodeFilter === "EARLY") {
+      return mapItems.filter((n) => Boolean(n.early_warning));
+    }
+    if (nodeFilter === "ONLINE") {
+      return mapItems.filter((n) => Boolean(n.online));
+    }
+    return mapItems;
+  }, [mapItems, nodeFilter]);
+
+  const hubCoordinates = useMemo(() => {
+    const pts = mapItems.map((n) => getCoordinates(n)).filter(Boolean);
+    if (!pts.length) return [11.6, 77.5];
+    const lat = pts.reduce((acc, p) => acc + p[0], 0) / pts.length;
+    const lng = pts.reduce((acc, p) => acc + p[1], 0) / pts.length;
+    return [lat, lng];
+  }, [mapItems]);
 
   const onlineItems = useMemo(
     () => mapItems.filter((n) => n.online || Object.keys(n.measurements || {}).length > 0),
@@ -233,18 +301,18 @@ export default function LiveMap({
     [mapItems]
   );
 
-  const center = [11.0168, 76.9558];
   const isOffline = Boolean(effectiveError) && !backendOnline && !firebaseLive;
+  const layerCfg = MAP_LAYERS[mapStyle] || MAP_LAYERS.tactical;
 
   return (
     <div className="live-map-page">
       <div className="live-map-header">
         <div>
-          <div className="live-map-eyebrow">ENVIRONMENTAL INTELLIGENCE</div>
-          <h1>Live Environmental Map</h1>
+          <div className="live-map-eyebrow">GEOSPATIAL SENSOR RADAR</div>
+          <h1>Tactical Live Map</h1>
           <p>
-            Real-time geographic telemetry and early-warning forecasts across
-            all 7 ENVIGUARD hardware sensor nodes.
+            Multi-layer regional surveillance across all 7 hardware sensor
+            nodes with live mesh links, risk perimeters, and early-warning beacons.
           </p>
         </div>
 
@@ -280,41 +348,90 @@ export default function LiveMap({
         </div>
 
         <div className="map-stat-card">
-          <span className="map-stat-label">LAST UPDATE</span>
+          <span className="map-stat-label">LAST SYNC</span>
           <strong>{lastUpdated ? lastUpdated.toLocaleTimeString() : "--:--:--"}</strong>
-          <small>{isOffline ? "Backend unavailable" : "Live sensor stream"}</small>
+          <small>{isOffline ? "Backend unavailable" : "Real-time stream"}</small>
         </div>
       </div>
 
       <div className="map-layout">
         <div className="map-card">
           <div className="map-card-header">
-            <div>
-              <h2>Environmental Sensor Network</h2>
-              <p>Live geographic distribution & early risk predictions</p>
+            <div className="map-layer-bar">
+              {Object.entries(MAP_LAYERS).map(([key, item]) => (
+                <button
+                  key={key}
+                  className={`layer-pill ${mapStyle === key ? "active" : ""}`}
+                  onClick={() => setMapStyle(key)}
+                >
+                  {item.label}
+                </button>
+              ))}
             </div>
-            <button className="map-refresh" onClick={fetchNodes} disabled={effectiveLoading}>
-              ↻ Refresh
-            </button>
+
+            <div className="map-toggle-bar">
+              <button
+                className={`layer-pill ${showMesh ? "active" : ""}`}
+                onClick={() => setShowMesh((v) => !v)}
+              >
+                Mesh Links
+              </button>
+              <button
+                className={`layer-pill ${showZones ? "active" : ""}`}
+                onClick={() => setShowZones((v) => !v)}
+              >
+                Risk Zones
+              </button>
+              {selectedNode && (
+                <button
+                  className="layer-pill"
+                  onClick={() => setSelectedNode(null)}
+                >
+                  Fit All 7
+                </button>
+              )}
+              <button
+                className="map-refresh"
+                onClick={fetchNodes}
+                disabled={effectiveLoading}
+              >
+                ↻ Sync
+              </button>
+            </div>
           </div>
 
           <div className="map-container">
             <MapContainer
-              center={center}
+              center={hubCoordinates}
               zoom={7}
               minZoom={4}
               maxZoom={18}
               scrollWheelZoom={true}
               className="leaflet-map"
             >
-              <TileLayer
-                attribution="&copy; OpenStreetMap contributors"
-                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-              />
+              <TileLayer attribution={layerCfg.attribution} url={layerCfg.url} />
 
-              <MapViewUpdater items={mapItems} />
+              <MapViewUpdater items={filteredItems} selectedNode={selectedNode} />
 
-              {mapItems.map((node, index) => {
+              {/* CENTRAL REGIONAL HUB MARKER */}
+              {showMesh && (
+                <Marker position={hubCoordinates} icon={createHubIcon()}>
+                  <Popup>
+                    <div className="hazard-popup">
+                      <h3>ENVIGUARD Command Hub</h3>
+                      <p className="popup-description">
+                        Central AI & Firebase RTDB Telemetry Aggregator
+                      </p>
+                      <div className="popup-row">
+                        <span>Connected Nodes</span>
+                        <strong>{onlineItems.length} / 7</strong>
+                      </div>
+                    </div>
+                  </Popup>
+                </Marker>
+              )}
+
+              {filteredItems.map((node, index) => {
                 const coordinates = getCoordinates(node);
                 if (!coordinates) return null;
 
@@ -323,12 +440,26 @@ export default function LiveMap({
                 const predicted = Number(node?.predicted_risk ?? risk);
                 const riskLevel = node?.severity || getSeverityFromRisk(risk);
                 const markerKey = node?.node_id || `node-${index}`;
+                const color = getRiskColor(risk);
+                const topSensors = Object.entries(node?.measurements || {}).slice(0, 3);
 
                 return (
                   <div key={markerKey}>
+                    {showMesh && (
+                      <Polyline
+                        positions={[hubCoordinates, coordinates]}
+                        pathOptions={{
+                          color,
+                          weight: risk >= 60 ? 2.5 : 1.5,
+                          opacity: 0.55,
+                          dashArray: "6 6",
+                        }}
+                      />
+                    )}
+
                     <Marker
                       position={coordinates}
-                      icon={createHazardIcon(node?.hazard, risk)}
+                      icon={createRadarBeaconIcon(node, risk)}
                       eventHandlers={{
                         click: () => setSelectedNode(node),
                       }}
@@ -344,7 +475,7 @@ export default function LiveMap({
 
                           <div className="popup-risk">
                             <span>CURRENT → PREDICTED</span>
-                            <strong style={{ color: getRiskColor(risk) }}>
+                            <strong style={{ color }}>
                               {risk.toFixed(1)}% → {predicted.toFixed(1)}%
                             </strong>
                           </div>
@@ -361,45 +492,66 @@ export default function LiveMap({
                             </strong>
                           </div>
 
-                          <div className="popup-row">
-                            <span>Trend</span>
-                            <strong>{node?.direction || node?.trend || "Monitoring"}</strong>
-                          </div>
+                          {topSensors.map(([k, v]) => (
+                            <div className="popup-row" key={k}>
+                              <span>{k.replaceAll("_", " ")}</span>
+                              <strong>
+                                {typeof v === "number" ? v.toFixed(1) : v}
+                                {formatParameterUnit(k)}
+                              </strong>
+                            </div>
+                          ))}
 
                           {node?.prediction && (
                             <div className="popup-prediction">
-                              <span>🤖 AI PREDICTION</span>
+                              <span>🤖 AI FORECAST</span>
                               <p>{node.prediction}</p>
                             </div>
                           )}
 
-                          <div className="popup-row">
-                            <span>Location</span>
-                            <strong>
-                              {coordinates[0].toFixed(4)}, {coordinates[1].toFixed(4)}
-                            </strong>
-                          </div>
+                          {onInvestigate && node?.node_id && (
+                            <button
+                              className="popup-investigate-btn"
+                              onClick={() => onInvestigate(node.node_id)}
+                            >
+                              Investigate Full Telemetry →
+                            </button>
+                          )}
                         </div>
                       </Popup>
                     </Marker>
 
-                    <Circle
-                      center={coordinates}
-                      radius={1200 + risk * 25}
-                      pathOptions={{
-                        color: getRiskColor(risk),
-                        fillColor: getRiskColor(risk),
-                        fillOpacity: 0.1,
-                        weight: 2,
-                      }}
-                    />
+                    {showZones && (
+                      <>
+                        <Circle
+                          center={coordinates}
+                          radius={1800 + risk * 45}
+                          pathOptions={{
+                            color,
+                            fillColor: color,
+                            fillOpacity: 0.09,
+                            weight: 1.5,
+                          }}
+                        />
+                        <Circle
+                          center={coordinates}
+                          radius={650 + risk * 18}
+                          pathOptions={{
+                            color,
+                            fillColor: color,
+                            fillOpacity: 0.18,
+                            weight: 1,
+                          }}
+                        />
+                      </>
+                    )}
                   </div>
                 );
               })}
             </MapContainer>
 
             <div className="map-legend">
-              <div className="legend-title">RISK LEVEL</div>
+              <div className="legend-title">RADAR LEGEND</div>
               <div><span className="legend-dot critical"></span>Critical ≥ 80%</div>
               <div><span className="legend-dot high"></span>High ≥ 60%</div>
               <div><span className="legend-dot medium"></span>Warning ≥ 35%</div>
@@ -411,10 +563,22 @@ export default function LiveMap({
         <div className="node-panel">
           <div className="panel-heading">
             <div>
-              <h2>7 Sensor Nodes</h2>
-              <small>Hardware + Firebase + AI Stream</small>
+              <h2>Sensor Nodes</h2>
+              <small>Click node to fly & inspect</small>
             </div>
             <span>{onlineItems.length}/7 LIVE</span>
+          </div>
+
+          <div className="node-filter-strip">
+            {["ALL", "ONLINE", "EARLY", "ALERT"].map((flt) => (
+              <button
+                key={flt}
+                className={nodeFilter === flt ? "active" : ""}
+                onClick={() => setNodeFilter(flt)}
+              >
+                {flt}
+              </button>
+            ))}
           </div>
 
           <div className="node-list">
@@ -435,12 +599,13 @@ export default function LiveMap({
               </div>
             )}
 
-            {mapItems.map((node, index) => {
+            {filteredItems.map((node, index) => {
               const config = getHazardConfig(node?.hazard);
               const risk = getRiskValue(node);
               const pred = Number(node?.predicted_risk ?? risk);
               const riskLevel = node?.severity || getSeverityFromRisk(risk);
               const isSelected = selectedNode?.node_id === node?.node_id;
+              const sensors = Object.entries(node?.measurements || {}).slice(0, 2);
 
               return (
                 <div
@@ -452,7 +617,7 @@ export default function LiveMap({
                     className="node-icon"
                     style={{
                       borderColor: getRiskColor(risk),
-                      boxShadow: `0 0 12px ${getRiskColor(risk)}55`,
+                      boxShadow: `0 0 12px ${getRiskColor(risk)}44`,
                     }}
                   >
                     {config.icon}
@@ -463,6 +628,18 @@ export default function LiveMap({
                     <span>
                       {node?.node_id || "--"} • {node?.online ? "LIVE" : "STANDBY"}
                     </span>
+                    {sensors.length > 0 && (
+                      <small className="node-sensor-mini">
+                        {sensors
+                          .map(
+                            ([k, v]) =>
+                              `${k.replaceAll("_", " ")}: ${
+                                typeof v === "number" ? v.toFixed(1) : v
+                              }`
+                          )
+                          .join(" • ")}
+                      </small>
+                    )}
                   </div>
 
                   <div className="node-risk">
@@ -485,13 +662,13 @@ export default function LiveMap({
       {selectedNode && (
         <div className="selected-node-card">
           <div>
-            <span className="live-map-eyebrow">SELECTED NODE TELEMETRY</span>
+            <span className="live-map-eyebrow">SELECTED RADAR BEACON</span>
             <h2>
               {getHazardConfig(selectedNode.hazard).icon}{" "}
               {getHazardConfig(selectedNode.hazard).name}
             </h2>
             <p>
-              Node <strong>{selectedNode.node_id}</strong> {" • "} Current Risk{" "}
+              Node <strong>{selectedNode.node_id}</strong> {" • "} Current{" "}
               <strong>{getRiskValue(selectedNode).toFixed(1)}%</strong> {" • "}
               Predicted{" "}
               <strong>
@@ -518,10 +695,19 @@ export default function LiveMap({
               <strong>{selectedNode.direction || selectedNode.trend || "--"}</strong>
             </div>
             <div>
-              <span>SOURCE</span>
-              <strong>
-                {String(selectedNode.data_source || "waiting").toUpperCase()}
-              </strong>
+              <span>ACTION</span>
+              {onInvestigate ? (
+                <button
+                  className="selected-investigate-btn"
+                  onClick={() => onInvestigate(selectedNode.node_id)}
+                >
+                  Investigate →
+                </button>
+              ) : (
+                <strong>
+                  {String(selectedNode.data_source || "waiting").toUpperCase()}
+                </strong>
+              )}
             </div>
           </div>
         </div>
@@ -531,10 +717,10 @@ export default function LiveMap({
         <div>
           <span className="footer-pulse"></span>
           <strong>
-            ENVIGUARD SENSOR NETWORK {isOffline ? "OFFLINE" : "ONLINE"}
+            ENVIGUARD TACTICAL MAP {isOffline ? "OFFLINE" : "ONLINE"}
           </strong>
         </div>
-        <span>Real-time WebSocket + Firebase RTDB sync</span>
+        <span>Dark Tactical + Satellite Layers • Real-time WebSocket + Firebase</span>
       </div>
     </div>
   );

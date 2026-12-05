@@ -1,6 +1,9 @@
 .events-page {
-  padding: 32px;
-  color: #e8f1ff;
+  width: 100%;
+  max-width: 1460px;
+  margin: 0 auto;
+  padding: 26px 28px 56px;
+  color: #eef4fc;
   min-height: 100%;
 }
 
@@ -73,9 +76,9 @@
   display: flex;
   align-items: center;
   gap: 13px;
-  background: #091c2f;
-  border: 1px solid #173552;
-  border-radius: 13px;
+  background: rgba(11, 18, 32, 0.92);
+  border: 1px solid #1a2942;
+  border-radius: 14px;
   padding: 17px;
 }
 

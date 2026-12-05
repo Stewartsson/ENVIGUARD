@@ -1,14 +1,11 @@
 .analyst-page {
-  min-height: 100vh;
-  padding: 42px 48px 80px;
-  background:
-    radial-gradient(
-      circle at 80% 10%,
-      rgba(0, 210, 255, 0.06),
-      transparent 32%
-    ),
-    #020910;
-  color: #eef6ff;
+  width: 100%;
+  max-width: 1460px;
+  margin: 0 auto;
+  min-height: 100%;
+  padding: 26px 28px 56px;
+  background: transparent;
+  color: #eef4fc;
 }
 
 /* HEADER */

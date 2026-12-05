@@ -1,84 +1,68 @@
 /* =========================================================
-   ENVIGUARD LIVE MAP
+   ENVIGUARD TACTICAL LIVE MAP
 ========================================================= */
 
 .live-map-page {
   width: 100%;
-  min-height: 100vh;
-  padding: 40px;
-  box-sizing: border-box;
-  color: #eaf7ff;
+  max-width: 1460px;
+  margin: 0 auto;
+  padding: 26px 28px 50px;
+  color: #eef4fc;
 }
-
-/* =========================================================
-   HEADER
-========================================================= */
 
 .live-map-header {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 30px;
-  margin-bottom: 30px;
+  gap: 24px;
+  margin-bottom: 22px;
 }
 
 .live-map-eyebrow {
-  color: #18d8ff;
-  font-size: 12px;
+  color: #2dd4bf;
+  font-size: 10.5px;
   font-weight: 800;
-  letter-spacing: 3px;
+  letter-spacing: 2px;
   text-transform: uppercase;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 
 .live-map-header h1 {
   margin: 0;
-  font-size: clamp(36px, 5vw, 64px);
-  line-height: 1;
+  font-size: clamp(28px, 3.6vw, 42px);
+  line-height: 1.05;
   font-weight: 800;
-  letter-spacing: -2px;
+  letter-spacing: -1.1px;
 }
 
 .live-map-header p {
-  margin: 16px 0 0;
-  color: #6f9bbb;
-  font-size: 16px;
+  margin: 8px 0 0;
+  color: #7c93b0;
+  font-size: 13.5px;
   line-height: 1.6;
-  max-width: 700px;
+  max-width: 680px;
 }
 
-/* =========================================================
-   STATUS
-========================================================= */
-
 .map-status {
-  min-width: 180px;
-  padding: 12px 18px;
-  border: 1px solid #1d4055;
+  padding: 9px 15px;
+  border: 1px solid rgba(16, 185, 129, 0.35);
   border-radius: 999px;
   text-align: center;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 800;
-  letter-spacing: 1.5px;
+  letter-spacing: 1.3px;
+  white-space: nowrap;
 }
 
 .map-status.online {
-  color: #35f59a;
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.08);
 }
 
 .map-status.offline {
-  color: #ff5b68;
-  border-color: #5b2630;
-}
-
-.status-dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 8px;
-  border-radius: 50%;
-  background: currentColor;
-  box-shadow: 0 0 12px currentColor;
+  color: #fb7185;
+  border-color: rgba(244, 63, 94, 0.45);
+  background: rgba(244, 63, 94, 0.08);
 }
 
 /* =========================================================
@@ -87,103 +71,122 @@
 
 .map-stat-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
-  margin-bottom: 22px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
 }
 
 .map-stat-card {
-  padding: 22px;
-  background: #061522;
-  border: 1px solid #123149;
-  border-radius: 14px;
-  min-height: 120px;
-  box-sizing: border-box;
+  padding: 18px 20px;
+  background: rgba(11, 18, 32, 0.92);
+  border: 1px solid #1a2942;
+  border-radius: 15px;
 }
 
 .map-stat-label {
   display: block;
-  color: #5e85a2;
-  font-size: 11px;
+  color: #7c93b0;
+  font-size: 10px;
   font-weight: 800;
-  letter-spacing: 1.5px;
+  letter-spacing: 1.4px;
 }
 
 .map-stat-card strong {
   display: block;
-  margin-top: 10px;
-  font-size: 30px;
-  color: #f2fbff;
+  margin-top: 8px;
+  font-size: 26px;
+  color: #f4f8ff;
+  font-variant-numeric: tabular-nums;
 }
 
 .map-stat-card small {
   display: block;
-  margin-top: 6px;
-  color: #6589a4;
+  margin-top: 4px;
+  color: #627b9b;
+  font-size: 11px;
 }
 
 .critical-value {
-  color: #ff4b5c !important;
+  color: #fb7185 !important;
 }
 
 .high-value {
-  color: #ffad32 !important;
+  color: #fbbf24 !important;
 }
 
 /* =========================================================
-   MAP LAYOUT
+   MAP LAYOUT & TOOLBAR
 ========================================================= */
 
 .map-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 330px;
-  gap: 20px;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 16px;
   align-items: start;
 }
 
-/* =========================================================
-   MAP CARD
-========================================================= */
-
 .map-card {
   min-width: 0;
-  background: #061522;
-  border: 1px solid #123149;
+  background: rgba(11, 18, 32, 0.94);
+  border: 1px solid #1a2942;
   border-radius: 16px;
   overflow: hidden;
 }
 
 .map-card-header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 20px;
-  padding: 22px 24px;
-  border-bottom: 1px solid #123149;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid #1a2942;
+  background: rgba(7, 12, 22, 0.7);
 }
 
-.map-card-header h2 {
-  margin: 0;
-  font-size: 20px;
+.map-layer-bar,
+.map-toggle-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
-.map-card-header p {
-  margin: 6px 0 0;
-  color: #668ba7;
+.layer-pill {
+  border: 1px solid #1e334f;
+  background: #0b1424;
+  color: #8ca4c0;
+  padding: 7px 11px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  transition: 0.16s ease;
+}
+
+.layer-pill:hover {
+  border-color: #2dd4bf;
+  color: #fff;
+}
+
+.layer-pill.active {
+  background: rgba(20, 184, 166, 0.16);
+  border-color: #14b8a6;
+  color: #5eead4;
 }
 
 .map-refresh {
-  border: 1px solid #1a4d68;
-  background: #0a2436;
-  color: #bcecff;
-  padding: 10px 16px;
+  border: 1px solid #234366;
+  background: #102138;
+  color: #c7ecff;
+  padding: 7px 12px;
   border-radius: 8px;
   cursor: pointer;
+  font-size: 11px;
   font-weight: 700;
 }
 
 .map-refresh:hover {
-  background: #10364e;
+  border-color: #2dd4bf;
 }
 
 .map-refresh:disabled {
@@ -192,71 +195,135 @@
 }
 
 /* =========================================================
-   MAP CONTAINER
+   MAP CONTAINER & RADAR BEACONS
 ========================================================= */
 
 .map-container {
   position: relative;
   width: 100%;
-  height: 600px;
-  min-height: 500px;
+  height: 590px;
 }
 
 .leaflet-map {
   width: 100%;
   height: 100%;
-  min-height: 500px;
   z-index: 1;
 }
 
-/* =========================================================
-   LEAFLET
-========================================================= */
-
 .leaflet-container {
-  background: #b7d8e3;
+  background: #070b14;
   font-family: inherit;
 }
 
-.leaflet-control-zoom {
-  border: none !important;
-}
-
 .leaflet-control-zoom a {
-  background: #071b2a !important;
-  color: #dff8ff !important;
-  border-color: #24485f !important;
+  background: #0b1322 !important;
+  color: #d8f2ff !important;
+  border-color: #213754 !important;
 }
 
 .leaflet-control-attribution {
-  background: rgba(3, 13, 22, 0.85) !important;
-  color: #7fa0b8 !important;
+  background: rgba(5, 8, 15, 0.85) !important;
+  color: #718aa6 !important;
 }
 
 .leaflet-control-attribution a {
-  color: #53c8e8 !important;
+  color: #2dd4bf !important;
 }
-
-/* =========================================================
-   CUSTOM MARKER
-========================================================= */
 
 .enviguard-marker-wrapper {
   background: transparent !important;
   border: none !important;
 }
 
-.enviguard-marker {
+.radar-beacon {
+  position: relative;
+  width: 110px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.beacon-pulse {
+  position: absolute;
+  top: 2px;
   width: 44px;
   height: 44px;
-  border: 2px solid;
   border-radius: 50%;
-  background: rgba(4, 18, 29, 0.95);
+  border: 2px solid var(--marker-color);
+  opacity: 0.55;
+  animation: radarPulse 2.2s infinite ease-out;
+}
+
+.beacon-alert .beacon-pulse {
+  animation-duration: 1.15s;
+}
+
+@keyframes radarPulse {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+}
+
+.beacon-core {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  margin-top: 5px;
+  border-radius: 50%;
+  border: 2px solid var(--marker-color);
+  background: rgba(6, 11, 20, 0.94);
+  box-shadow: 0 0 18px var(--marker-color);
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  z-index: 2;
+}
+
+.beacon-tag {
+  margin-top: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(6, 10, 18, 0.92);
+  border: 1px solid var(--marker-color);
+  color: #eef6ff;
+  font-size: 9px;
+  white-space: nowrap;
+  z-index: 3;
+}
+
+.beacon-tag em {
+  font-style: normal;
+  font-weight: 800;
+  color: var(--marker-color);
+}
+
+.hub-beacon {
+  width: 46px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid #2dd4bf;
+  background: rgba(6, 14, 24, 0.92);
+  box-shadow: 0 0 18px rgba(20, 184, 166, 0.35);
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  font-size: 21px;
-  transform: translate(-50%, -50%);
+  color: #5eead4;
+  font-size: 13px;
+}
+
+.hub-beacon small {
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 1px;
 }
 
 /* =========================================================
@@ -264,69 +331,84 @@
 ========================================================= */
 
 .hazard-popup {
-  min-width: 220px;
+  min-width: 225px;
   color: #10212e;
 }
 
 .popup-icon {
-  font-size: 28px;
-  margin-bottom: 6px;
+  font-size: 25px;
+  margin-bottom: 4px;
 }
 
 .hazard-popup h3 {
-  margin: 0 0 5px;
-  font-size: 19px;
+  margin: 0 0 4px;
+  font-size: 17px;
 }
 
 .popup-node,
 .popup-description {
-  margin: 5px 0;
+  margin: 4px 0;
   font-size: 12px;
 }
 
 .popup-description {
-  color: #60727e;
+  color: #526775;
 }
 
 .popup-risk {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin: 14px 0 8px;
-  padding: 10px;
-  background: #edf7fb;
+  margin: 10px 0 6px;
+  padding: 9px 10px;
+  background: #edf7f7;
   border-radius: 8px;
+  font-size: 10px;
+  font-weight: 700;
 }
 
 .popup-risk strong {
-  font-size: 20px;
+  font-size: 15px;
 }
 
 .popup-row {
   display: flex;
   justify-content: space-between;
-  gap: 15px;
-  padding: 6px 0;
+  gap: 14px;
+  padding: 5px 0;
   font-size: 12px;
   border-bottom: 1px solid #e4edf1;
 }
 
 .popup-prediction {
-  margin-top: 10px;
-  padding: 10px;
-  background: #eef9ff;
+  margin-top: 8px;
+  padding: 9px;
+  background: #effaf8;
   border-radius: 8px;
 }
 
 .popup-prediction span {
   font-size: 10px;
   font-weight: 800;
-  color: #087caa;
+  color: #0d9488;
 }
 
 .popup-prediction p {
-  margin: 5px 0 0;
+  margin: 4px 0 0;
   font-size: 12px;
+}
+
+.popup-investigate-btn {
+  width: 100%;
+  margin-top: 10px;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: #0d9488;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 /* =========================================================
@@ -335,30 +417,31 @@
 
 .map-legend {
   position: absolute;
-  z-index: 500;
-  right: 15px;
-  bottom: 15px;
-  min-width: 150px;
-  padding: 13px;
-  background: rgba(4, 16, 27, 0.92);
-  border: 1px solid #24465d;
-  border-radius: 10px;
+  z-index: 450;
+  right: 14px;
+  bottom: 14px;
+  min-width: 148px;
+  padding: 12px;
+  background: rgba(6, 10, 18, 0.92);
+  border: 1px solid #1e334f;
+  border-radius: 11px;
   color: #dcefff;
   font-size: 11px;
   backdrop-filter: blur(8px);
 }
 
 .legend-title {
-  margin-bottom: 8px;
-  color: #18d8ff;
+  margin-bottom: 7px;
+  color: #2dd4bf;
   font-weight: 800;
+  font-size: 10px;
   letter-spacing: 1px;
 }
 
 .map-legend > div:not(.legend-title) {
   display: flex;
   align-items: center;
-  margin: 6px 0;
+  margin: 5px 0;
 }
 
 .legend-dot {
@@ -370,28 +453,28 @@
 }
 
 .legend-dot.critical {
-  background: #ff3b4d;
+  background: #f43f5e;
 }
 
 .legend-dot.high {
-  background: #ff9f1c;
+  background: #f59e0b;
 }
 
 .legend-dot.medium {
-  background: #ffd166;
+  background: #eab308;
 }
 
 .legend-dot.low {
-  background: #22c55e;
+  background: #10b981;
 }
 
 /* =========================================================
-   NODE PANEL
+   NODE SIDEBAR PANEL
 ========================================================= */
 
 .node-panel {
-  background: #061522;
-  border: 1px solid #123149;
+  background: rgba(11, 18, 32, 0.94);
+  border: 1px solid #1a2942;
   border-radius: 16px;
   overflow: hidden;
   min-width: 0;
@@ -402,54 +485,76 @@
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding: 22px;
-  border-bottom: 1px solid #123149;
+  padding: 18px 18px 14px;
+  border-bottom: 1px solid #1a2942;
 }
 
 .panel-heading h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: 17px;
 }
 
 .panel-heading small {
   display: block;
-  margin-top: 5px;
-  color: #668ba7;
+  margin-top: 3px;
+  color: #7c93b0;
+  font-size: 11px;
 }
 
 .panel-heading > span {
-  color: #35f59a;
+  color: #34d399;
   font-size: 11px;
   font-weight: 800;
   white-space: nowrap;
 }
 
-/* =========================================================
-   NODE LIST
-========================================================= */
+.node-filter-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  padding: 10px 14px;
+  border-bottom: 1px solid #1a2942;
+  background: rgba(7, 12, 22, 0.6);
+}
+
+.node-filter-strip button {
+  border: 1px solid #1e334f;
+  background: transparent;
+  color: #7c93b0;
+  border-radius: 7px;
+  padding: 5px 4px;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.node-filter-strip button.active {
+  border-color: #14b8a6;
+  background: rgba(20, 184, 166, 0.16);
+  color: #5eead4;
+}
 
 .node-list {
-  max-height: 560px;
+  max-height: 530px;
   overflow-y: auto;
 }
 
 .node-item {
   display: grid;
-  grid-template-columns: 46px minmax(0, 1fr) auto;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
-  padding: 15px;
-  border-bottom: 1px solid #10293c;
+  gap: 11px;
+  padding: 13px 15px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
   cursor: pointer;
-  transition: background 0.2s ease;
+  transition: background 0.18s ease;
 }
 
 .node-item:hover {
-  background: #0a2031;
+  background: rgba(255, 255, 255, 0.03);
 }
 
 .node-item-selected {
-  background: #0b2a3d;
+  background: rgba(20, 184, 166, 0.1);
 }
 
 .node-icon {
@@ -460,7 +565,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #071a29;
+  background: #070d18;
 }
 
 .node-info {
@@ -470,18 +575,29 @@
 .node-info strong {
   display: block;
   font-size: 13px;
-  color: #edfaff;
+  color: #eef6ff;
 }
 
 .node-info span {
   display: block;
-  margin-top: 4px;
-  color: #6286a1;
+  margin-top: 2px;
+  color: #7c93b0;
   font-size: 10px;
+}
+
+.node-sensor-mini {
+  display: block;
+  margin-top: 3px;
+  color: #5eead4;
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .node-risk {
   text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .node-risk strong {
@@ -491,73 +607,62 @@
 
 .node-risk span {
   display: block;
-  margin-top: 3px;
-  color: #7895aa;
+  margin-top: 2px;
+  color: #7c93b0;
   font-size: 9px;
 }
 
-/* =========================================================
-   EMPTY STATE
-========================================================= */
-
 .empty-node {
-  padding: 40px 20px;
+  padding: 36px 18px;
   text-align: center;
 }
 
 .empty-node strong {
   display: block;
-  color: #cde7f5;
-  font-size: 15px;
+  color: #d6e9f8;
+  font-size: 14px;
 }
 
 .empty-node span {
   display: block;
-  margin-top: 8px;
-  color: #6486a0;
+  margin-top: 6px;
+  color: #7c93b0;
   font-size: 12px;
-  line-height: 1.5;
 }
-
-.empty-node .map-refresh {
-  margin-top: 15px;
-}
-
-/* =========================================================
-   SELECTED NODE
-========================================================= */
 
 .selected-node-card {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 30px;
-  margin-top: 20px;
-  padding: 24px;
-  background: #061522;
-  border: 1px solid #123149;
+  gap: 24px;
+  margin-top: 16px;
+  padding: 20px 22px;
+  background: rgba(11, 18, 32, 0.94);
+  border: 1px solid #1a2942;
   border-radius: 16px;
 }
 
 .selected-node-card h2 {
-  margin: 5px 0 8px;
-  font-size: 24px;
+  margin: 4px 0 6px;
+  font-size: 21px;
 }
 
 .selected-node-card p {
   margin: 0;
-  color: #7396af;
+  color: #7c93b0;
+  font-size: 13px;
 }
 
 .selected-node-metrics {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 25px;
+  gap: 20px;
+  align-items: center;
 }
 
 .selected-node-metrics span {
   display: block;
-  color: #557991;
+  color: #7c93b0;
   font-size: 9px;
   font-weight: 800;
   letter-spacing: 1px;
@@ -565,22 +670,29 @@
 
 .selected-node-metrics strong {
   display: block;
-  margin-top: 5px;
-  color: #eaf8ff;
+  margin-top: 4px;
+  color: #eef6ff;
   font-size: 13px;
 }
 
-/* =========================================================
-   FOOTER
-========================================================= */
+.selected-investigate-btn {
+  margin-top: 4px;
+  border: 1px solid #14b8a6;
+  background: rgba(20, 184, 166, 0.16);
+  color: #5eead4;
+  border-radius: 8px;
+  padding: 7px 12px;
+  font-size: 11px;
+  font-weight: 700;
+}
 
 .live-map-footer {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-top: 22px;
-  padding: 15px 5px;
-  color: #54758e;
+  margin-top: 18px;
+  padding: 12px 4px;
+  color: #627b9b;
   font-size: 11px;
 }
 
@@ -594,25 +706,13 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #35f59a;
-  box-shadow: 0 0 12px #35f59a;
+  background: #10b981;
+  box-shadow: 0 0 12px #10b981;
 }
-
-/* =========================================================
-   RESPONSIVE
-========================================================= */
 
 @media (max-width: 1100px) {
   .map-layout {
     grid-template-columns: 1fr;
-  }
-
-  .node-panel {
-    width: 100%;
-  }
-
-  .node-list {
-    max-height: 400px;
   }
 
   .map-stat-grid {
@@ -622,45 +722,23 @@
 
 @media (max-width: 700px) {
   .live-map-page {
-    padding: 20px;
+    padding: 18px 16px 36px;
   }
 
-  .live-map-header {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .map-stat-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .map-container {
-    height: 450px;
-    min-height: 450px;
-  }
-
-  .leaflet-map {
-    min-height: 450px;
-  }
-
-  .map-card-header {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .selected-node-card {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .selected-node-metrics {
-    width: 100%;
-    grid-template-columns: repeat(2, 1fr);
-  }
-
+  .live-map-header,
+  .selected-node-card,
   .live-map-footer {
     flex-direction: column;
     align-items: flex-start;
-    gap: 8px;
+  }
+
+  .map-stat-grid,
+  .selected-node-metrics {
+    grid-template-columns: 1fr;
+    width: 100%;
+  }
+
+  .map-container {
+    height: 430px;
   }
 }

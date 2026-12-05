@@ -1,18 +1,29 @@
-from datetime import datetime
-from typing import Any
+import asyncio
+from typing import Any, Dict, List, Optional
 
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-
-from sqlalchemy.orm import Session
+from pydantic import BaseModel, Field
 from sqlalchemy import desc
+from sqlalchemy.orm import Session
 
-from .database import SessionLocal, engine, Base
-from .models import (
-    SensorReading,
-    Alert,
-    EnvironmentalEvent
+from .database import Base, engine, get_db
+from .firebase_bridge import get_firebase_status, start_firebase_bridge
+from .ingestion import (
+    get_all_canonical_nodes,
+    ingest_sensor_payload,
+    safe_iso,
+    ws_manager,
 )
+from .llm_engine import (
+    analyze_node_with_llm,
+    chat_with_analyst,
+    generate_network_briefing,
+    get_llm_status,
+)
+from .models import Alert, EnvironmentalEvent, NodeState, SensorReading
+from .prediction_engine import predict_risk
+from .signal_processor import normalize_node_id
 
 
 # ============================================================
@@ -20,9 +31,9 @@ from .models import (
 # ============================================================
 
 app = FastAPI(
-    title="ENVIGUARD API",
-    version="1.0.0",
-    description="Multi-Hazard Environmental Intelligence Network"
+    title="ENVIGUARD AI API",
+    version="3.0.0",
+    description="Multi-Hazard Real-Time Environmental Intelligence, Early Prediction & LLM Network",
 )
 
 
@@ -32,21 +43,14 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-
-    # Local Vite frontend origins
     allow_origins=[
         "http://localhost:5173",
         "http://127.0.0.1:5173",
         "http://localhost:5174",
         "http://127.0.0.1:5174",
-        "http://10.84.74.179:5173",
-        "http://10.84.74.179:5174",
         "https://enviguard-frontend.onrender.com",
     ],
-
-    # Also accept another local development port if Vite changes it.
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|10\.84\.74\.179)(:\d+)?$",
-
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|.*\.(onrender\.com|vercel\.app))(:\d+)?$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -54,1689 +58,367 @@ app.add_middleware(
 
 
 # ============================================================
-# DATABASE
+# DATABASE & STARTUP
 # ============================================================
 
 Base.metadata.create_all(bind=engine)
 
-# ============================================================
-# FIREBASE INTEGRATION
-# ============================================================
-
-from .firebase_bridge import start_firebase_bridge
 
 @app.on_event("startup")
-def startup_event():
-    # Automatically starts listening to Firebase Realtime Database
-    # when the FastAPI server spins up.
+async def startup_event():
+    ws_manager.set_loop(asyncio.get_running_loop())
     start_firebase_bridge()
 
 
+# ============================================================
+# SCHEMAS FOR AI ENDPOINTS
+# ============================================================
 
-def get_db():
+class ChatTurn(BaseModel):
+    role: str
+    content: str
 
-    db = SessionLocal()
 
-    try:
-        yield db
-
-    finally:
-        db.close()
+class AIChatRequest(BaseModel):
+    message: str
+    focus_node_id: Optional[str] = None
+    history: List[ChatTurn] = Field(default_factory=list)
 
 
 # ============================================================
-# HELPERS
-# ============================================================
-
-def safe_iso(value):
-
-    if value is None:
-        return None
-
-    try:
-        return value.isoformat()
-
-    except Exception:
-        return str(value)
-
-
-def safe_float(value):
-
-    try:
-
-        if value is None:
-            return None
-
-        return float(value)
-
-    except Exception:
-
-        return None
-
-
-def get_number(data, key, default=0):
-
-    try:
-
-        value = data.get(key, default)
-
-        if value is None:
-            return default
-
-        return float(value)
-
-    except Exception:
-
-        return default
-
-
-# ============================================================
-# RISK ENGINE
-# ============================================================
-
-def calculate_risk(
-    hazard: str,
-    measurements: dict
-):
-
-    hazard = (hazard or "").lower()
-
-    risk = 0
-
-    findings = []
-
-    actions = []
-
-
-    # ========================================================
-    # FLOOD
-    # ========================================================
-
-    if hazard in ["flood", "river"]:
-
-        water = get_number(
-            measurements,
-            "water_level"
-        )
-
-        rain = get_number(
-            measurements,
-            "rainfall"
-        )
-
-
-        risk = max(
-            risk,
-            water
-        )
-
-        if water >= 80:
-
-            risk = max(
-                risk,
-                90
-            )
-
-            findings.append(
-                "Critical water level detected."
-            )
-
-        elif water >= 60:
-
-            risk = max(
-                risk,
-                70
-            )
-
-            findings.append(
-                "High water level detected."
-            )
-
-
-        if rain >= 50:
-
-            risk = max(
-                risk,
-                70
-            )
-
-            findings.append(
-                "Heavy rainfall detected."
-            )
-
-
-        actions = [
-            "Monitor river and drainage levels.",
-            "Prepare flood warning.",
-            "Inspect nearby vulnerable areas."
-        ]
-
-
-    # ========================================================
-    # FOREST FIRE
-    # ========================================================
-
-    elif hazard in [
-        "forest_fire",
-        "fire",
-        "wildfire"
-    ]:
-
-        temperature = get_number(
-            measurements,
-            "temperature"
-        )
-
-        humidity = get_number(
-            measurements,
-            "humidity"
-        )
-
-        smoke = get_number(
-            measurements,
-            "smoke"
-        )
-
-
-        if temperature >= 40:
-
-            risk = max(
-                risk,
-                70
-            )
-
-            findings.append(
-                "High temperature detected."
-            )
-
-
-        if humidity > 0 and humidity <= 25:
-
-            risk = max(
-                risk,
-                75
-            )
-
-            findings.append(
-                "Very low humidity detected."
-            )
-
-
-        if smoke >= 50:
-
-            risk = max(
-                risk,
-                90
-            )
-
-            findings.append(
-                "Smoke signature detected."
-            )
-
-
-        actions = [
-            "Monitor fire-prone area.",
-            "Check for smoke and temperature escalation.",
-            "Prepare emergency response."
-        ]
-
-
-    # ========================================================
-    # AIR POLLUTION
-    # ========================================================
-
-    elif hazard in [
-        "air_pollution",
-        "air"
-    ]:
-
-        pm25 = get_number(
-            measurements,
-            "pm25"
-        )
-
-        pm10 = get_number(
-            measurements,
-            "pm10"
-        )
-
-        co = get_number(
-            measurements,
-            "co"
-        )
-
-        no2 = get_number(
-            measurements,
-            "no2"
-        )
-
-
-        risk = max(
-            risk,
-            min(pm25, 100)
-        )
-
-        risk = max(
-            risk,
-            min(pm10, 100)
-        )
-
-
-        if co >= 50:
-
-            risk = max(
-                risk,
-                70
-            )
-
-            findings.append(
-                "Elevated CO detected."
-            )
-
-
-        if no2 >= 50:
-
-            risk = max(
-                risk,
-                70
-            )
-
-            findings.append(
-                "Elevated NO2 detected."
-            )
-
-
-        actions = [
-            "Continue air-quality monitoring.",
-            "Issue public pollution warning if levels persist.",
-            "Check nearby emission sources."
-        ]
-
-
-    # ========================================================
-    # EXTREME HEAT
-    # ========================================================
-
-    elif hazard in [
-        "extreme_heat",
-        "heat"
-    ]:
-
-        temperature = get_number(
-            measurements,
-            "temperature"
-        )
-
-        humidity = get_number(
-            measurements,
-            "humidity"
-        )
-
-        heat_index = get_number(
-            measurements,
-            "heat_index"
-        )
-
-
-        if temperature >= 45:
-
-            risk = max(
-                risk,
-                95
-            )
-
-            findings.append(
-                "Extreme temperature detected."
-            )
-
-        elif temperature >= 40:
-
-            risk = max(
-                risk,
-                80
-            )
-
-            findings.append(
-                "High temperature detected."
-            )
-
-
-        if heat_index >= 45:
-
-            risk = max(
-                risk,
-                90
-            )
-
-            findings.append(
-                "Dangerous heat index detected."
-            )
-
-
-        actions = [
-            "Issue heat warning.",
-            "Monitor temperature continuously.",
-            "Recommend heat-protection measures."
-        ]
-
-
-    # ========================================================
-    # LANDSLIDE
-    # ========================================================
-
-    elif hazard in [
-        "landslide",
-        "slope"
-    ]:
-
-        soil = get_number(
-            measurements,
-            "soil_moisture"
-        )
-
-        rainfall = get_number(
-            measurements,
-            "rainfall"
-        )
-
-        vibration = get_number(
-            measurements,
-            "vibration"
-        )
-
-        tilt = get_number(
-            measurements,
-            "soil_tilt"
-        )
-
-
-        if soil >= 70:
-
-            risk = max(
-                risk,
-                70
-            )
-
-            findings.append(
-                "High soil moisture detected."
-            )
-
-
-        if rainfall >= 50:
-
-            risk = max(
-                risk,
-                75
-            )
-
-            findings.append(
-                "Heavy rainfall increases slope risk."
-            )
-
-
-        if vibration >= 60:
-
-            risk = max(
-                risk,
-                80
-            )
-
-            findings.append(
-                "Abnormal ground vibration detected."
-            )
-
-
-        if abs(tilt) >= 10:
-
-            risk = max(
-                risk,
-                90
-            )
-
-            findings.append(
-                "Significant soil tilt detected."
-            )
-
-
-        actions = [
-            "Monitor slope movement.",
-            "Inspect vulnerable slope region.",
-            "Prepare evacuation warning if risk escalates."
-        ]
-
-
-    # ========================================================
-    # CHEMICAL LEAK
-    # ========================================================
-
-    elif hazard in [
-        "chemical_leak",
-        "gas_leak",
-        "chemical"
-    ]:
-
-        gas = get_number(
-            measurements,
-            "gas"
-        )
-
-        voc = get_number(
-            measurements,
-            "voc"
-        )
-
-        co = get_number(
-            measurements,
-            "co"
-        )
-
-
-        if gas >= 50:
-
-            risk = max(
-                risk,
-                90
-            )
-
-            findings.append(
-                "High gas concentration detected."
-            )
-
-
-        if voc >= 50:
-
-            risk = max(
-                risk,
-                80
-            )
-
-            findings.append(
-                "Elevated VOC detected."
-            )
-
-
-        if co >= 50:
-
-            risk = max(
-                risk,
-                70
-            )
-
-            findings.append(
-                "Elevated CO detected."
-            )
-
-
-        actions = [
-            "Inspect industrial area.",
-            "Check for chemical leakage.",
-            "Issue emergency warning if concentration persists."
-        ]
-
-
-    # ========================================================
-    # WATER QUALITY
-    # ========================================================
-
-    elif hazard in [
-        "water_quality",
-        "water"
-    ]:
-
-        ph = get_number(
-            measurements,
-            "ph"
-        )
-
-        turbidity = get_number(
-            measurements,
-            "turbidity"
-        )
-
-        tds = get_number(
-            measurements,
-            "tds"
-        )
-
-        oxygen = get_number(
-            measurements,
-            "dissolved_oxygen"
-        )
-
-
-        if ph > 0 and (
-            ph < 6.5 or ph > 8.5
-        ):
-
-            risk = max(
-                risk,
-                70
-            )
-
-            findings.append(
-                "Abnormal pH detected."
-            )
-
-
-        if turbidity >= 50:
-
-            risk = max(
-                risk,
-                70
-            )
-
-            findings.append(
-                "High turbidity detected."
-            )
-
-
-        if tds >= 1000:
-
-            risk = max(
-                risk,
-                80
-            )
-
-            findings.append(
-                "Elevated TDS detected."
-            )
-
-
-        if 0 < oxygen < 30:
-
-            risk = max(
-                risk,
-                80
-            )
-
-            findings.append(
-                "Low dissolved oxygen detected."
-            )
-
-
-        actions = [
-            "Inspect affected water source.",
-            "Continue water-quality monitoring.",
-            "Issue contamination warning if thresholds persist."
-        ]
-
-
-    # ========================================================
-    # DEFAULT
-    # ========================================================
-
-    else:
-
-        findings.append(
-            "General environmental monitoring active."
-        )
-
-        actions = [
-            "Continue sensor monitoring.",
-            "Review environmental conditions."
-        ]
-
-
-    # ========================================================
-    # LIMIT RISK
-    # ========================================================
-
-    risk = min(
-        max(
-            risk,
-            0
-        ),
-        100
-    )
-
-
-    # ========================================================
-    # LEVEL
-    # ========================================================
-
-    if risk >= 80:
-
-        level = "CRITICAL"
-
-    elif risk >= 60:
-
-        level = "HIGH"
-
-    elif risk >= 40:
-
-        level = "MEDIUM"
-
-    else:
-
-        level = "LOW"
-
-
-    # ========================================================
-    # PREDICTION
-    # ========================================================
-
-    if risk >= 80:
-
-        prediction = (
-            "Hazard conditions are currently critical. "
-            "Risk may remain high or escalate if sensor "
-            "parameters continue increasing."
-        )
-
-    elif risk >= 60:
-
-        prediction = (
-            "Hazard conditions are elevated. "
-            "Continuous monitoring is recommended "
-            "for possible escalation."
-        )
-
-    elif risk >= 40:
-
-        prediction = (
-            "Moderate environmental risk detected. "
-            "Monitor the trend for further changes."
-        )
-
-    else:
-
-        prediction = (
-            "Current environmental conditions indicate "
-            "low immediate risk."
-        )
-
-
-    return {
-        "risk_score": round(
-            risk,
-            2
-        ),
-
-        "severity": level,
-
-        "findings": findings,
-
-        "recommended_actions": actions,
-
-        "confidence": 88,
-
-        "prediction": prediction
-    }
-
-
-# ============================================================
-# ROOT
+# ROOT & HEALTH
 # ============================================================
 
 @app.get("/")
 def root():
-
     return {
         "status": "online",
-        "service": "ENVIGUARD Backend",
-        "version": "1.0.0"
+        "service": "ENVIGUARD AI Backend",
+        "version": "3.0.0",
+        "llm": get_llm_status(),
+        "firebase": get_firebase_status(),
     }
 
-
-# ============================================================
-# HEALTH
-# ============================================================
 
 @app.get("/api/cors-test")
 def cors_test():
-    return {
-        "status": "ok",
-        "cors": "enabled",
-    }
+    return {"status": "ok", "cors": "enabled"}
 
 
 @app.get("/api/health")
 def health():
-
     return {
         "status": "healthy",
-        "service": "ENVIGUARD Backend"
+        "service": "ENVIGUARD AI Backend",
+        "version": "3.0.0",
+        "llm": get_llm_status(),
+        "firebase": get_firebase_status(),
     }
 
 
 # ============================================================
-# GET SENSOR DATA
+# LIVE 7-NODE TELEMETRY (Always reflects real-time state, SAFE -> CRITICAL)
+# ============================================================
+
+@app.get("/api/nodes")
+def get_nodes(db: Session = Depends(get_db)):
+    nodes = get_all_canonical_nodes(db)
+    online_count = sum(1 for n in nodes if n.get("online"))
+    early_warning_count = sum(1 for n in nodes if n.get("early_warning"))
+    return {
+        "count": len(nodes),
+        "online_count": online_count,
+        "early_warning_count": early_warning_count,
+        "firebase": get_firebase_status(),
+        "llm": get_llm_status(),
+        "data": nodes,
+    }
+
+
+# ============================================================
+# SENSOR DATA INGESTION & HISTORY
 # ============================================================
 
 @app.get("/api/sensor-data")
-def get_sensor_data(
-    db: Session = Depends(get_db)
-):
-
+def get_sensor_data(db: Session = Depends(get_db)):
     readings = (
         db.query(SensorReading)
-        .order_by(
-            desc(
-                SensorReading.timestamp
-            )
-        )
+        .order_by(desc(SensorReading.timestamp))
         .limit(200)
         .all()
     )
 
-
     result = []
-
-
     for item in readings:
-
-        measurements = (
-            item.measurements
-            if isinstance(
-                item.measurements,
-                dict
-            )
-            else {}
-        )
-
-
+        measurements = item.measurements if isinstance(item.measurements, dict) else {}
         result.append({
-
             "id": item.id,
-
             "node_id": item.node_id,
-
             "hazard": item.hazard,
-
-            "timestamp": safe_iso(
-                item.timestamp
-            ),
-
+            "timestamp": safe_iso(item.timestamp),
             "latitude": item.latitude,
-
             "longitude": item.longitude,
-
             "battery": item.battery,
-
-            "device_status":
-                item.device_status,
-
-            "measurements":
-                measurements
+            "device_status": item.device_status,
+            "measurements": measurements,
         })
 
+    return {"count": len(result), "data": result}
 
-    return {
-
-        "count":
-            len(result),
-
-        "data":
-            result
-    }
-
-
-# ============================================================
-# POST SENSOR DATA
-# ============================================================
 
 @app.post("/api/sensor-data")
-def receive_sensor_data(
-    payload: dict,
-    db: Session = Depends(get_db)
-):
-
-    measurements = payload.get(
-        "measurements",
-        {}
-    )
-
-
-    if not isinstance(
-        measurements,
-        dict
-    ):
-
-        measurements = {}
-
-
-    # --------------------------------------------------------
-    # Accept direct sensor values too
-    # --------------------------------------------------------
-
-    known_fields = [
-
-        "water_level",
-        "rainfall",
-        "soil_moisture",
-
-        "temperature",
-        "humidity",
-
-        "smoke",
-        "gas",
-
-        "pm25",
-        "pm10",
-
-        "co",
-        "no2",
-        "voc",
-
-        "vibration",
-        "soil_tilt",
-
-        "ph",
-        "turbidity",
-        "tds",
-
-        "dissolved_oxygen",
-
-        "heat_index",
-        "solar_radiation"
-    ]
-
-
-    for field in known_fields:
-
-        if field in payload:
-
-            measurements[field] = (
-                payload[field]
-            )
-
-
-    hazard = payload.get(
-        "hazard",
-        "unknown"
-    )
-
-
-    node_id = payload.get(
-        "node_id",
-        "NODE_01"
-    )
-
-
-    # --------------------------------------------------------
-    # Timestamp
-    # --------------------------------------------------------
-
-    timestamp_value = payload.get(
-        "timestamp"
-    )
-
-
-    if timestamp_value:
-
-        try:
-
-            timestamp = datetime.fromisoformat(
-                str(timestamp_value).replace(
-                    "Z",
-                    "+00:00"
-                )
-            )
-
-            # Remove timezone for SQLite
-            if timestamp.tzinfo:
-
-                timestamp = timestamp.replace(
-                    tzinfo=None
-                )
-
-        except Exception:
-
-            timestamp = datetime.now()
-
-    else:
-
-        timestamp = datetime.now()
-
-
-    # --------------------------------------------------------
-    # Location
-    # --------------------------------------------------------
-
-    latitude = safe_float(
-        payload.get(
-            "latitude"
-        )
-    )
-
-    longitude = safe_float(
-        payload.get(
-            "longitude"
-        )
-    )
-
-
-    # --------------------------------------------------------
-    # Device
-    # --------------------------------------------------------
-
-    battery = safe_float(
-        payload.get(
-            "battery"
-        )
-    )
-
-
-    device_status = payload.get(
-        "device_status",
-        "online"
-    )
-
-
-    # ========================================================
-    # CALCULATE RISK
-    # ========================================================
-
-    risk_result = calculate_risk(
-        hazard,
-        measurements
-    )
-
-
-    current_risk = risk_result[
-        "risk_score"
-    ]
-
-
-    now = datetime.now()
-
-
-    # ========================================================
-    # SAVE SENSOR READING
-    # ========================================================
-
-    reading = SensorReading(
-
-        node_id=node_id,
-
-        hazard=hazard,
-
-        timestamp=timestamp,
-
-        latitude=latitude,
-
-        longitude=longitude,
-
-        measurements=measurements,
-
-        battery=battery,
-
-        device_status=device_status
-    )
-
-
-    db.add(reading)
-
-    db.commit()
-
-    db.refresh(reading)
-
-
-    # ========================================================
-    # FIND ACTIVE EVENT
-    # ========================================================
-
-    event = (
-
-        db.query(
-            EnvironmentalEvent
-        )
-
-        .filter(
-            EnvironmentalEvent.node_id
-            == node_id,
-
-            EnvironmentalEvent.hazard
-            == hazard,
-
-            EnvironmentalEvent.status
-            == "active"
-        )
-
-        .order_by(
-            desc(
-                EnvironmentalEvent.last_updated
-            )
-        )
-
-        .first()
-    )
-
-
-    event_id = None
-
-
-    # ========================================================
-    # EVENT HANDLING
-    # ========================================================
-
-    if current_risk >= 40:
-
-        # ----------------------------------------------------
-        # CREATE NEW EVENT
-        # ----------------------------------------------------
-
-        if event is None:
-
-            event = EnvironmentalEvent(
-
-                node_id=node_id,
-
-                hazard=hazard,
-
-                severity=
-                    risk_result[
-                        "severity"
-                    ],
-
-                risk_score=current_risk,
-
-                peak_risk_score=current_risk,
-
-                confidence=
-                    risk_result[
-                        "confidence"
-                    ],
-
-                trend="NEW",
-
-                latitude=latitude,
-
-                longitude=longitude,
-
-                start_time=timestamp,
-
-                last_updated=now,
-
-                status="active",
-
-                prediction=
-                    risk_result[
-                        "prediction"
-                    ],
-
-                sensor_readings=
-                    measurements,
-
-                risk_history=[
-
-                    {
-                        "timestamp":
-                            timestamp.isoformat(),
-
-                        "risk_score":
-                            current_risk,
-
-                        "severity":
-                            risk_result[
-                                "severity"
-                            ],
-
-                        "trend":
-                            "NEW"
-                    }
-                ]
-            )
-
-
-            db.add(event)
-
-            db.commit()
-
-            db.refresh(event)
-
-
-        # ----------------------------------------------------
-        # UPDATE EXISTING EVENT
-        # ----------------------------------------------------
-
-        else:
-
-            previous_risk = (
-                event.risk_score
-                or 0
-            )
-
-
-            difference = (
-                current_risk
-                - previous_risk
-            )
-
-
-            if difference >= 10:
-
-                trend = "ESCALATING"
-
-            elif difference <= -10:
-
-                trend = "IMPROVING"
-
-            elif current_risk >= 65:
-
-                trend = "STABLE_HIGH"
-
-            else:
-
-                trend = "STABLE"
-
-
-            event.risk_score = (
-                current_risk
-            )
-
-
-            event.peak_risk_score = max(
-
-                event.peak_risk_score
-                or 0,
-
-                current_risk
-            )
-
-
-            event.severity = (
-                risk_result[
-                    "severity"
-                ]
-            )
-
-
-            event.confidence = (
-                risk_result[
-                    "confidence"
-                ]
-            )
-
-
-            event.trend = trend
-
-            event.last_updated = now
-
-            event.prediction = (
-                risk_result[
-                    "prediction"
-                ]
-            )
-
-            event.sensor_readings = (
-                measurements
-            )
-
-
-            history = (
-
-                event.risk_history
-
-                if isinstance(
-                    event.risk_history,
-                    list
-                )
-
-                else []
-            )
-
-
-            history.append({
-
-                "timestamp":
-                    timestamp.isoformat(),
-
-                "risk_score":
-                    current_risk,
-
-                "severity":
-                    risk_result[
-                        "severity"
-                    ],
-
-                "trend":
-                    trend
-            })
-
-
-            # Keep only last 50
-            event.risk_history = (
-                history[-50:]
-            )
-
-
-            db.commit()
-
-
-        event_id = event.id
-
-
-    # ========================================================
-    # ALERT
-    # ========================================================
-
-    if current_risk >= 60:
-
-        if current_risk >= 80:
-
-            priority = "CRITICAL"
-
-        else:
-
-            priority = "HIGH"
-
-
-        message = (
-            f"{hazard.replace('_', ' ').upper()} "
-            f"risk detected at {node_id}. "
-            f"Current risk score: "
-            f"{current_risk}%."
-        )
-
-
-        alert = Alert(
-
-            event_id=event_id,
-
-            node_id=node_id,
-
-            hazard=hazard,
-
-            level=
-                risk_result[
-                    "severity"
-                ],
-
-            priority=priority,
-
-            risk_score=current_risk,
-
-            confidence=
-                risk_result[
-                    "confidence"
-                ],
-
-            trend=(
-                event.trend
-                if event
-                else "NEW"
-            ),
-
-            message=message,
-
-            prediction=
-                risk_result[
-                    "prediction"
-                ],
-
-            sensor_readings=
-                measurements,
-
-            latitude=latitude,
-
-            longitude=longitude,
-
-            created_at=now,
-
-            status="active"
-        )
-
-
-        db.add(alert)
-
-        db.commit()
-
-        db.refresh(alert)
-
-
-    # ========================================================
-    # RESPONSE
-    # ========================================================
-
-    return {
-
-        "status":
-            "success",
-
-        "message":
-            "Sensor data received",
-
-        "sensor_id":
-            reading.id,
-
-        "event_id":
-            event_id,
-
-        "hazard":
-            hazard,
-
-        "node_id":
-            node_id,
-
-        "risk_score":
-            current_risk,
-
-        "risk_level":
-            risk_result[
-                "severity"
-            ],
-
-        "confidence":
-            risk_result[
-                "confidence"
-            ],
-
-        "prediction":
-            risk_result[
-                "prediction"
-            ]
-    }
+def receive_sensor_data(payload: Dict[str, Any], db: Session = Depends(get_db)):
+    return ingest_sensor_payload(payload, db, source="http_api")
 
 
 # ============================================================
-# GET EVENTS
+# EVENTS & ALERTS
 # ============================================================
 
 @app.get("/api/events")
-def get_events(
-    db: Session = Depends(get_db)
-):
-
+def get_events(db: Session = Depends(get_db)):
     events = (
-
-        db.query(
-            EnvironmentalEvent
-        )
-
-        .order_by(
-            desc(
-                EnvironmentalEvent.start_time
-            )
-        )
-
+        db.query(EnvironmentalEvent)
+        .order_by(desc(EnvironmentalEvent.last_updated), desc(EnvironmentalEvent.start_time))
         .limit(200)
-
         .all()
     )
 
-
     result = []
-
-
     for event in events:
-
         result.append({
-
-            "id":
-                event.id,
-
-            "node_id":
-                event.node_id,
-
-            "hazard":
-                event.hazard,
-
-            "severity":
-                event.severity,
-
-            "risk_score":
-                event.risk_score,
-
-            "peak_risk_score":
-                event.peak_risk_score,
-
-            "confidence":
-                event.confidence,
-
-            "trend":
-                event.trend,
-
-            "latitude":
-                event.latitude,
-
-            "longitude":
-                event.longitude,
-
-            "start_time":
-                safe_iso(
-                    event.start_time
-                ),
-
-            "last_updated":
-                safe_iso(
-                    event.last_updated
-                ),
-
-            "resolved_time":
-                safe_iso(
-                    event.resolved_time
-                ),
-
-            "status":
-                event.status,
-
-            "prediction":
-                event.prediction,
-
-            "sensor_readings":
-                (
-                    event.sensor_readings
-                    if isinstance(
-                        event.sensor_readings,
-                        dict
-                    )
-                    else {}
-                ),
-
-            "risk_history":
-                (
-                    event.risk_history
-                    if isinstance(
-                        event.risk_history,
-                        list
-                    )
-                    else []
-                )
+            "id": event.id,
+            "node_id": event.node_id,
+            "hazard": event.hazard,
+            "severity": event.severity,
+            "risk_score": event.risk_score,
+            "peak_risk_score": event.peak_risk_score,
+            "confidence": event.confidence,
+            "trend": event.trend,
+            "latitude": event.latitude,
+            "longitude": event.longitude,
+            "start_time": safe_iso(event.start_time),
+            "last_updated": safe_iso(event.last_updated),
+            "resolved_time": safe_iso(event.resolved_time),
+            "status": event.status,
+            "prediction": event.prediction,
+            "sensor_readings": event.sensor_readings if isinstance(event.sensor_readings, dict) else {},
+            "risk_history": event.risk_history if isinstance(event.risk_history, list) else [],
         })
 
+    return {"count": len(result), "data": result}
 
-    return {
-
-        "count":
-            len(result),
-
-        "data":
-            result
-    }
-
-
-# ============================================================
-# GET ALERTS
-# ============================================================
 
 @app.get("/api/alerts")
-def get_alerts(
-    db: Session = Depends(get_db)
-):
-
+def get_alerts(db: Session = Depends(get_db)):
     alerts = (
-
         db.query(Alert)
-
-        .order_by(
-            desc(
-                Alert.created_at
-            )
-        )
-
+        .order_by(desc(Alert.created_at))
         .limit(200)
-
         .all()
     )
 
-
     result = []
-
-
     for alert in alerts:
-
         result.append({
-
-            "id":
-                alert.id,
-
-            "event_id":
-                alert.event_id,
-
-            "node_id":
-                alert.node_id,
-
-            "hazard":
-                alert.hazard,
-
-            "severity":
-                alert.level,
-
-            "level":
-                alert.level,
-
-            "priority":
-                alert.priority,
-
-            "risk_score":
-                alert.risk_score,
-
-            "confidence":
-                alert.confidence,
-
-            "trend":
-                alert.trend,
-
-            "message":
-                alert.message,
-
-            "prediction":
-                alert.prediction,
-
-            "sensor_readings":
-                (
-                    alert.sensor_readings
-                    if isinstance(
-                        alert.sensor_readings,
-                        dict
-                    )
-                    else {}
-                ),
-
-            "latitude":
-                alert.latitude,
-
-            "longitude":
-                alert.longitude,
-
-            "created_at":
-                safe_iso(
-                    alert.created_at
-                ),
-
-            "status":
-                alert.status
+            "id": alert.id,
+            "event_id": alert.event_id,
+            "node_id": alert.node_id,
+            "hazard": alert.hazard,
+            "severity": alert.level,
+            "level": alert.level,
+            "priority": alert.priority,
+            "risk_score": alert.risk_score,
+            "confidence": alert.confidence,
+            "trend": alert.trend,
+            "message": alert.message,
+            "prediction": alert.prediction,
+            "sensor_readings": alert.sensor_readings if isinstance(alert.sensor_readings, dict) else {},
+            "latitude": alert.latitude,
+            "longitude": alert.longitude,
+            "created_at": safe_iso(alert.created_at),
+            "status": alert.status,
         })
 
+    return {"count": len(result), "data": result}
 
+
+# ============================================================
+# PREDICTIONS (Event-based & Live Node-based)
+# ============================================================
+
+@app.get("/api/prediction/node/{node_id}")
+def get_node_prediction(node_id: str, db: Session = Depends(get_db)):
+    canon_id = normalize_node_id(node_id)
+    node = db.query(NodeState).filter(NodeState.node_id == canon_id).first()
+    if not node:
+        raise HTTPException(status_code=404, detail=f"No telemetry recorded yet for {canon_id}")
+
+    history = node.risk_history if isinstance(node.risk_history, list) else []
+    pred = predict_risk(
+        current_risk=float(node.risk_score or 0.0),
+        risk_history=history,
+        early_warning_drivers=node.early_warning_drivers if isinstance(node.early_warning_drivers, list) else [],
+    )
     return {
-
-        "count":
-            len(result),
-
-        "data":
-            result
+        "node_id": node.node_id,
+        "hazard": node.hazard,
+        "current_severity": node.severity,
+        **pred,
     }
 
 
-# ============================================================
-# GET SINGLE PREDICTION
-# ============================================================
+@app.get("/api/prediction/{event_id}")
+def get_prediction(event_id: int, db: Session = Depends(get_db)):
+    event = db.query(EnvironmentalEvent).filter(EnvironmentalEvent.id == event_id).first()
+    if not event:
+        raise HTTPException(status_code=404, detail="Event not found")
 
-@app.get(
-    "/api/prediction/{event_id}"
-)
-def get_prediction(
-
-    event_id: int,
-
-    db: Session = Depends(get_db)
-):
-
-    event = (
-
-        db.query(
-            EnvironmentalEvent
-        )
-
-        .filter(
-            EnvironmentalEvent.id
-            == event_id
-        )
-
-        .first()
+    history = event.risk_history if isinstance(event.risk_history, list) else []
+    pred = predict_risk(
+        current_risk=float(event.risk_score or 0.0),
+        risk_history=history,
     )
 
-
-    if not event:
-
-        raise HTTPException(
-
-            status_code=404,
-
-            detail="Event not found"
-        )
-
-
     return {
-
-        "event_id":
-            event.id,
-
-        "node_id":
-            event.node_id,
-
-        "hazard":
-            event.hazard,
-
-        "current_severity":
-            event.severity,
-
-        "risk_score":
-            event.risk_score,
-
-        "confidence":
-            event.confidence,
-
-        "trend":
-            event.trend,
-
-        "prediction":
-            event.prediction,
-
-        "predicted_risk":
-            min(100.0, float(event.risk_score or 0) + 15.0) if event.trend in ["RISING", "RAPID_RISE"]
-            else max(0.0, float(event.risk_score or 0) - 10.0) if event.trend == "FALLING"
-            else float(event.risk_score or 0)
+        "event_id": event.id,
+        "node_id": event.node_id,
+        "hazard": event.hazard,
+        "current_severity": event.severity,
+        "risk_score": event.risk_score,
+        "confidence": pred["confidence"] if history else event.confidence,
+        "trend": event.trend,
+        "direction": pred["direction"],
+        "early_warning": pred["early_warning"],
+        "rate_per_minute": pred["rate_per_minute"],
+        "time_to_critical_minutes": pred["time_to_critical_minutes"],
+        "prediction": pred["prediction"] if history else event.prediction,
+        "predicted_risk": pred["predicted_risk"],
+        "predicted_risk_15m": pred["predicted_risk_15m"],
+        "predicted_risk_30m": pred["predicted_risk_30m"],
     }
 
 
 # ============================================================
-# RUN SERVER
+# BUILT-IN LLM AI MODULES (Gemini 4 Hydrogen + Edge Reasoning)
 # ============================================================
+
+@app.get("/api/ai/status")
+def ai_status():
+    return {
+        "llm": get_llm_status(),
+        "firebase": get_firebase_status(),
+    }
+
+
+@app.post("/api/ai/analyze/{node_id}")
+def ai_analyze_node(node_id: str, force: bool = False, db: Session = Depends(get_db)):
+    canon_id = normalize_node_id(node_id)
+    nodes = get_all_canonical_nodes(db)
+    target = next((n for n in nodes if n["node_id"] == canon_id), None)
+    if target is None:
+        raise HTTPException(status_code=404, detail=f"Unknown node: {node_id}")
+    analysis = analyze_node_with_llm(target, nodes, force=force)
+    return {
+        "node": target,
+        "analysis": analysis,
+        "llm": get_llm_status(),
+    }
+
+
+@app.get("/api/ai/briefing")
+def ai_network_briefing(force: bool = False, db: Session = Depends(get_db)):
+    nodes = get_all_canonical_nodes(db)
+    alerts = (
+        db.query(Alert)
+        .order_by(desc(Alert.created_at))
+        .limit(20)
+        .all()
+    )
+    alert_dicts = [
+        {
+            "id": a.id,
+            "node_id": a.node_id,
+            "hazard": a.hazard,
+            "level": a.level,
+            "risk_score": a.risk_score,
+            "message": a.message,
+            "created_at": safe_iso(a.created_at),
+        }
+        for a in alerts
+    ]
+    briefing = generate_network_briefing(nodes, alert_dicts, force=force)
+    return {
+        "briefing": briefing,
+        "llm": get_llm_status(),
+    }
+
+
+@app.post("/api/ai/chat")
+def ai_chat(body: AIChatRequest, db: Session = Depends(get_db)):
+    if not body.message or not body.message.strip():
+        raise HTTPException(status_code=400, detail="Message cannot be empty")
+    nodes = get_all_canonical_nodes(db)
+    alerts = (
+        db.query(Alert)
+        .order_by(desc(Alert.created_at))
+        .limit(20)
+        .all()
+    )
+    alert_dicts = [
+        {
+            "node_id": a.node_id,
+            "hazard": a.hazard,
+            "level": a.level,
+            "risk_score": a.risk_score,
+            "message": a.message,
+            "created_at": safe_iso(a.created_at),
+        }
+        for a in alerts
+    ]
+    history = [{"role": h.role, "content": h.content} for h in body.history]
+    focus = normalize_node_id(body.focus_node_id) if body.focus_node_id else None
+    result = chat_with_analyst(
+        message=body.message.strip(),
+        nodes=nodes,
+        alerts=alert_dicts,
+        history=history,
+        focus_node_id=focus,
+    )
+    return {
+        **result,
+        "llm": get_llm_status(),
+    }
+
+
+# ============================================================
+# REAL-TIME WEBSOCKET STREAM
+# ============================================================
+
+@app.websocket("/ws/live")
+async def websocket_live(websocket: WebSocket, db: Session = Depends(get_db)):
+    await ws_manager.connect(websocket)
+    try:
+        nodes = get_all_canonical_nodes(db)
+        await websocket.send_json({
+            "type": "snapshot",
+            "nodes": nodes,
+            "llm": get_llm_status(),
+            "firebase": get_firebase_status(),
+        })
+        while True:
+            # Keep connection alive; ignore optional ping frames from clients
+            try:
+                await asyncio.wait_for(websocket.receive_text(), timeout=25.0)
+            except asyncio.TimeoutError:
+                await websocket.send_json({"type": "heartbeat"})
+    except WebSocketDisconnect:
+        ws_manager.disconnect(websocket)
+    except Exception:
+        ws_manager.disconnect(websocket)
+
 
 if __name__ == "__main__":
-
     import uvicorn
 
-    uvicorn.run(
-
-        "app.main:app",
-
-        host="0.0.0.0",
-
-        port=8000,
-
-        reload=True
-    )
+    uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=True)

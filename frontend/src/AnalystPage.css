@@ -791,3 +791,387 @@
     font-size: 23px;
   }
 }
+
+/* =========================================================
+   LLM, EARLY WARNING & COPILOT EXTENSIONS
+   ========================================================= */
+
+.analyst-status-group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.analyst-stream-pill {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  color: #6bc6e8;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid #163b54;
+  background: rgba(15, 50, 74, 0.35);
+}
+
+.section-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 13px;
+}
+
+.section-title-row .section-title {
+  margin-bottom: 0;
+}
+
+.briefing-btn,
+.llm-refresh-btn,
+.briefing-close {
+  border: 1px solid #1d6488;
+  background: rgba(25, 217, 255, 0.12);
+  color: #8beaff;
+  padding: 8px 14px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.7px;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.briefing-btn:hover,
+.llm-refresh-btn:hover,
+.briefing-close:hover {
+  background: rgba(25, 217, 255, 0.22);
+  border-color: #22d3ee;
+}
+
+.briefing-btn:disabled,
+.llm-refresh-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.hazard-btn-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.early-pill {
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(255, 165, 30, 0.18);
+  border: 1px solid rgba(255, 165, 30, 0.5);
+  color: #ffcb6b;
+}
+
+.briefing-card {
+  padding: 22px 24px;
+  margin-bottom: 24px;
+  border: 1px solid #1e5c7e;
+  border-radius: 15px;
+  background: linear-gradient(135deg, rgba(25, 217, 255, 0.08), rgba(7, 24, 39, 0.96));
+}
+
+.briefing-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.briefing-head h3 {
+  margin: 0 0 10px;
+  font-size: 20px;
+}
+
+.briefing-summary {
+  margin: 0 0 16px;
+  color: #cfe6f7;
+  line-height: 1.6;
+  font-size: 14px;
+}
+
+.briefing-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.briefing-cols ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: #9ec2dd;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.forecast-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.forecast-kpi {
+  padding: 15px 16px;
+  border: 1px solid #12334b;
+  border-radius: 12px;
+  background: #071827;
+}
+
+.forecast-kpi span {
+  display: block;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  color: #5b7e99;
+  margin-bottom: 6px;
+}
+
+.forecast-kpi strong {
+  font-size: 18px;
+  color: #e6f4ff;
+}
+
+.risk-number-sm.critical {
+  color: #ff4f67;
+}
+
+.risk-number-sm.high {
+  color: #ffb52e;
+}
+
+.risk-number-sm.medium {
+  color: #ffd45c;
+}
+
+.risk-number-sm.low {
+  color: #36e49c;
+}
+
+.driver-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.driver-chip {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 165, 30, 0.12);
+  border: 1px solid rgba(255, 165, 30, 0.35);
+  color: #ffd17a;
+}
+
+.sensor-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.sensor-card-top .sensor-name {
+  margin-bottom: 0;
+}
+
+.sensor-contrib {
+  font-size: 10px;
+  font-weight: 800;
+  color: #22d3ee;
+  background: rgba(34, 211, 238, 0.1);
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.sensor-unit {
+  font-size: 12px;
+  font-weight: 600;
+  color: #7da1bd;
+}
+
+.prediction-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.llm-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.llm-detail-box {
+  padding: 13px 15px;
+  border: 1px solid #12334b;
+  border-radius: 10px;
+  background: #06131f;
+}
+
+.llm-detail-box.full {
+  grid-column: 1 / -1;
+}
+
+.llm-detail-box span {
+  display: block;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  color: #36c9ea;
+  margin-bottom: 6px;
+}
+
+.llm-detail-box p {
+  font-size: 13px;
+  line-height: 1.55;
+  color: #c7dfef;
+}
+
+.llm-detail-box ul {
+  margin: 0;
+  padding-left: 18px;
+  color: #c7dfef;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+/* COPILOT CHAT */
+
+.copilot-card {
+  padding: 24px;
+  border: 1px solid #12334b;
+  border-radius: 15px;
+  background: #071827;
+}
+
+.copilot-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.copilot-chips button {
+  border: 1px solid #194462;
+  background: #091d2e;
+  color: #8fd4f5;
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.copilot-chips button:hover {
+  border-color: #22d3ee;
+  color: #ffffff;
+}
+
+.copilot-messages {
+  max-height: 310px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding-right: 4px;
+}
+
+.copilot-msg {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #12334b;
+  background: #06131f;
+}
+
+.copilot-msg.user {
+  border-color: #1c587a;
+  background: rgba(25, 217, 255, 0.08);
+  align-self: flex-end;
+  max-width: 88%;
+}
+
+.copilot-msg.assistant {
+  align-self: flex-start;
+  max-width: 94%;
+}
+
+.copilot-role {
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 1.4px;
+  color: #36c9ea;
+  margin-bottom: 5px;
+}
+
+.copilot-text {
+  font-size: 13px;
+  line-height: 1.6;
+  color: #e2f1fc;
+  white-space: pre-wrap;
+}
+
+.copilot-form {
+  display: flex;
+  gap: 10px;
+}
+
+.copilot-form input {
+  flex: 1;
+  background: #040d15;
+  border: 1px solid #163d58;
+  border-radius: 10px;
+  padding: 12px 14px;
+  color: #eaf6ff;
+  font-size: 13px;
+  outline: none;
+}
+
+.copilot-form input:focus {
+  border-color: #22d3ee;
+}
+
+.copilot-form button {
+  padding: 12px 18px;
+  border: 0;
+  border-radius: 10px;
+  background: #19d9ff;
+  color: #03131f;
+  font-weight: 800;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.copilot-form button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (max-width: 800px) {
+  .forecast-strip,
+  .llm-details,
+  .briefing-cols {
+    grid-template-columns: 1fr;
+  }
+
+  .analyst-status-group {
+    align-items: flex-start;
+  }
+
+  .section-title-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

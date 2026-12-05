@@ -1,36 +1,28 @@
-# Firebase Integration
+# ENVIGUARD Hybrid Cloud, Firebase & LLM Integration
 
-ENVIGUARD now supports receiving sensor data directly from **Firebase Realtime Database**. This is useful if your ESP32 or physical IoT nodes are already programmed to send data to Firebase instead of directly to the Render backend via HTTP POST.
+ENVIGUARD supports **real-time hybrid telemetry** across all 7 physical disaster nodes (`RIVER_01`/`NODE_01` Flood, `FOREST_01`/`NODE_02` Forest Fire, `CITY_01`/`NODE_03` Air Pollution, `HEAT_01`/`NODE_04` Extreme Heat, `HILL_01`/`NODE_05` Landslide, `INDUSTRY_01`/`NODE_06` Chemical Leak, `WATER_01`/`NODE_07` Water Quality).
 
-### How it works
-When the FastAPI server starts, it spins up a background Firebase Bridge. This bridge constantly listens to your Firebase Realtime Database at the `/enviguard/sensors` path. When a new sensor reading is pushed to Firebase, the bridge instantly intercepts it and forwards it through the ENVIGUARD AI Engine (FastAPI) to calculate the risk score and generate alerts.
+## 1. Environment Variables (Render / Local `.env`)
 
-### Setup Instructions
+Set these environment variables on your Render backend service:
 
-1. **Get your Service Account Key:**
-   - Go to your [Firebase Console](https://console.firebase.google.com/).
-   - Click the Gear icon (Project Settings) > **Service accounts**.
-   - Click **Generate new private key** and download the JSON file.
-   - Rename the downloaded file to `firebase-credentials.json` and place it in the `backend/` folder (next to this README).
+- **Built-in LLM (Google Gemini 4 Hydrogen):**
+  - `GEMINI_API_KEY` = your Google AI Studio Gemini API key
+  - Optional: `GEMINI_MODEL` (defaults to `gemini-4-hydrogen`)
+  - Note: If `GEMINI_API_KEY` is omitted, ENVIGUARD automatically falls back to its built-in deterministic multi-hazard edge reasoning engine.
 
-2. **Set your Database URL:**
-   - In your Render dashboard (or local `.env`), set the environment variable:
-     `FIREBASE_DATABASE_URL = "https://your-project-id-default-rtdb.firebaseio.com"`
+- **Firebase Realtime Database Bridge:**
+  - `FIREBASE_DATABASE_URL` = `https://envi-guard-default-rtdb.asia-southeast1.firebasedatabase.app`
+  - `FIREBASE_CREDENTIALS_JSON` = full JSON string of your Firebase Service Account key (recommended on Render), **OR** place `firebase-credentials.json` inside `backend/`.
 
-3. **NodeMCU / ESP32 Data Format:**
-   Your physical hardware should push data to the `/enviguard/sensors` path in Firebase Realtime Database. The JSON payload should match the standard ENVIGUARD sensor format:
-   ```json
-   {
-     "node_id": "RIVER_01",
-     "hazard": "flood",
-     "measurements": {
-       "water_level": 5.2,
-       "rainfall": 15.0,
-       "temperature": 28.1,
-       "humidity": 80.0
-     }
-   }
-   ```
+## 2. Supported Firebase RTDB Paths
 
-### Important Note
-Do **NOT** commit `firebase-credentials.json` to GitHub! It is ignored in most standard Python projects, but always double check.
+The backend bridge listens simultaneously on:
+- `/enviguard/sensors`
+- `/nodes` (e.g. `/nodes/NODE_01` through `/nodes/NODE_07` or `RIVER_01`..`WATER_01`)
+- `/sensors`
+
+Hardware nodes can send nested `measurements: {...}` or flat sensor keys directly under the node object. Processed AI risk scores and early-warning predictions are synced back to `/ai_predictions/{node_id}` and broadcast live to the frontend via WebSocket (`/ws/live`).
+
+## 3. Important Note
+Never commit real `firebase-credentials.json` or `GEMINI_API_KEY` secrets to GitHub!

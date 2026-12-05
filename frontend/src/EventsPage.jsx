@@ -64,9 +64,9 @@ function getSeverity(event) {
 
   if (risk >= 80) return "CRITICAL";
   if (risk >= 60) return "HIGH";
-  if (risk >= 40) return "MEDIUM";
+  if (risk >= 35) return "WARNING";
 
-  return "LOW";
+  return "SAFE";
 }
 
 function getSeverityClass(severity) {
@@ -77,6 +77,7 @@ function getSeverityClass(severity) {
     case "HIGH":
       return "severity-high";
 
+    case "WARNING":
     case "MEDIUM":
       return "severity-medium";
 
@@ -416,12 +417,16 @@ export default function EventsPage() {
             High
           </option>
 
+          <option value="WARNING">
+            Warning
+          </option>
+
           <option value="MEDIUM">
             Medium
           </option>
 
-          <option value="LOW">
-            Low
+          <option value="SAFE">
+            Safe / Low
           </option>
         </select>
 
@@ -643,11 +648,9 @@ export default function EventsPage() {
 
                           <span
                             className={
-                              String(
-                                event.trend ||
-                                  ""
-                              ).toUpperCase() ===
-                              "ESCALATING"
+                              ["ESCALATING", "RAPIDLY_ESCALATING", "EARLY_RISING"].includes(
+                                String(event.trend || "").toUpperCase()
+                              )
                                 ? "trend-up"
                                 : "trend-normal"
                             }

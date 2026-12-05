@@ -4,17 +4,16 @@ import {
   Activity,
   AlertTriangle,
   ArrowLeft,
-  BarChart3,
   Bell,
   Brain,
   CheckCircle2,
   ChevronRight,
-  Flame,
-  Gauge,
-  Globe2,
   Droplets,
   Factory,
   FileText,
+  Flame,
+  Gauge,
+  Globe2,
   Map,
   Mountain,
   RefreshCw,
@@ -25,10 +24,10 @@ import {
   Zap,
 } from "lucide-react";
 import {
-  AreaChart,
   Area,
-  BarChart,
+  AreaChart,
   Bar,
+  BarChart,
   CartesianGrid,
   ResponsiveContainer,
   Tooltip,
@@ -37,266 +36,94 @@ import {
 } from "recharts";
 import LiveMap from "./LiveMap";
 import EventsPageLive from "./EventsPage";
-import API from "./api";
 import AnalystPageLive from "./AnalystPage";
+import API from "./api";
+import { useEnviguardRealtime } from "./services/realtimeClient";
+import {
+  SEVEN_NODES,
+  formatParameterUnit,
+  getRiskColorClass,
+  getSeverityFromRisk,
+} from "./services/riskEngine";
 import "./App.css";
 
+const ICON_BY_HAZARD = {
+  flood: Droplets,
+  forest_fire: Flame,
+  air_pollution: Wind,
+  extreme_heat: Thermometer,
+  landslide: Mountain,
+  chemical_leak: Factory,
+  water_quality: Waves,
+};
 
-const HAZARDS = [
-  {
-    key: "flood",
-    name: "Flood",
-    node: "RIVER_01",
-    icon: Droplets,
-    color: "#22d3ee",
-    description: "River and rainfall based flood monitoring",
-    parameters: ["water_level", "rainfall", "soil_moisture", "temperature", "humidity"],
-  },
-  {
-    key: "forest_fire",
-    name: "Forest Fire",
-    node: "FOREST_01",
-    icon: Flame,
-    color: "#ff5b35",
-    description: "Forest temperature, smoke and gas monitoring",
-    parameters: ["temperature", "humidity", "smoke", "gas", "wind_speed"],
-  },
-  {
-    key: "air_pollution",
-    name: "Air Pollution",
-    node: "CITY_01",
-    icon: Wind,
-    color: "#facc15",
-    description: "Urban air quality and pollutant monitoring",
-    parameters: ["pm25", "pm10", "co", "no2", "temperature", "humidity"],
-  },
-  {
-    key: "extreme_heat",
-    name: "Extreme Heat",
-    node: "HEAT_01",
-    icon: Thermometer,
-    color: "#fb923c",
-    description: "Heat index and solar radiation monitoring",
-    parameters: ["temperature", "humidity", "heat_index", "solar_radiation"],
-  },
-  {
-    key: "landslide",
-    name: "Landslide",
-    node: "HILL_01",
-    icon: Mountain,
-    color: "#a78bfa",
-    description: "Slope stability, vibration and soil monitoring",
-    parameters: ["soil_moisture", "rainfall", "vibration", "soil_tilt", "temperature"],
-  },
-  {
-    key: "chemical_leak",
-    name: "Chemical Leak",
-    node: "INDUSTRY_01",
-    icon: Factory,
-    color: "#d8b4fe",
-    description: "Industrial gas and chemical exposure monitoring",
-    parameters: ["gas", "voc", "co", "temperature", "humidity"],
-  },
-  {
-    key: "water_quality",
-    name: "Water Quality",
-    node: "WATER_01",
-    icon: Waves,
-    color: "#38bdf8",
-    description: "Water contamination and quality monitoring",
-    parameters: ["ph", "turbidity", "tds", "temperature", "dissolved_oxygen"],
-  },
-];
+const HAZARDS = SEVEN_NODES.map((item) => ({
+  ...item,
+  icon: ICON_BY_HAZARD[item.key] || Activity,
+}));
 
 const formatName = (value) => {
   if (!value) return "--";
-
-  return value
+  return String(value)
     .replaceAll("_", " ")
     .replace(/\b\w/g, (letter) => letter.toUpperCase());
 };
 
 const formatValue = (value) => {
-  if (value === null || value === undefined) return "--";
-
+  if (value === null || value === undefined || value === "") return "--";
   if (typeof value === "number") {
     return Number.isInteger(value) ? value : value.toFixed(1);
   }
-
   return value;
-};
-
-const getRiskClass = (risk) => {
-  if (risk >= 80) return "critical";
-  if (risk >= 60) return "high";
-  if (risk >= 35) return "warning";
-  return "safe";
-};
-
-const getSeverity = (risk) => {
-  if (risk >= 80) return "CRITICAL";
-  if (risk >= 60) return "HIGH";
-  if (risk >= 35) return "WARNING";
-  return "LOW";
 };
 
 function App() {
   const [page, setPage] = useState("command");
   const [selectedHazard, setSelectedHazard] = useState(null);
 
-  const [events, setEvents] = useState([]);
-  const [alerts, setAlerts] = useState([]);
-  const [sensorData, setSensorData] = useState([]);
-  const [lastSensorData, setLastSensorData] = useState({});
-
-  const [loading, setLoading] = useState(false);
-  const [backendOnline, setBackendOnline] = useState(false);
-
-  const loadData = async () => {
-    setLoading(true);
-
-    let apiReachable = false;
-
-    // Keep the three data streams independent. A temporary failure in
-    // events/alerts must never erase the last valid sensor reading.
-    try {
-      const response = await axios.get(`${API}/sensor-data`, {
-        timeout: 4000,
-        params: { _t: Date.now() },
-        headers: { "Cache-Control": "no-cache" },
-      });
-
-      const incoming = response.data?.data;
-
-      if (Array.isArray(incoming) && incoming.length > 0) {
-        setSensorData(incoming);
-
-        setLastSensorData((previous) => {
-          const updated = { ...previous };
-
-          incoming.forEach((reading) => {
-            if (!reading?.node_id) return;
-
-            const node = reading.node_id;
-            const previousReading = updated[node] || {};
-            const previousMeasurements =
-              previousReading.measurements || {};
-
-            // IMPORTANT:
-            // Merge measurements instead of replacing them.
-            // The ESP water node currently sends only
-            // turbidity_raw + ph_digital. Older/full readings
-            // may contain pH/TDS/temperature/DO. Merging prevents
-            // those valid values from flashing to "--".
-            updated[node] = {
-              ...previousReading,
-              ...reading,
-              measurements: {
-                ...previousMeasurements,
-                ...(reading.measurements || {}),
-              },
-            };
-          });
-
-          return updated;
-        });
-      }
-
-      apiReachable = true;
-    } catch (error) {
-      console.error("Sensor API error:", error);
-      // Do not clear sensorData/lastSensorData.
-    }
-
-    try {
-      const response = await axios.get(`${API}/events`, {
-        timeout: 4000,
-      });
-
-      if (Array.isArray(response.data?.data)) {
-        setEvents(response.data.data);
-      }
-    } catch (error) {
-      console.error("Events API error:", error);
-    }
-
-    try {
-      const response = await axios.get(`${API}/alerts`, {
-        timeout: 4000,
-      });
-
-      if (Array.isArray(response.data?.data)) {
-        setAlerts(response.data.data);
-      }
-    } catch (error) {
-      console.error("Alerts API error:", error);
-    }
-
-    setBackendOnline(apiReachable);
-    setLoading(false);
-  };
-
-  useEffect(() => {
-    loadData();
-
-    const interval = setInterval(() => {
-      loadData();
-    }, 5000);
-
-    return () => clearInterval(interval);
-  }, []);
+  const {
+    nodes,
+    nodesById,
+    events,
+    alerts,
+    sensorData,
+    backendOnline,
+    wsConnected,
+    firebaseLive,
+    llmStatus,
+    loading,
+    refreshAll,
+  } = useEnviguardRealtime();
 
   const latestEvents = useMemo(() => {
     const result = {};
-
     for (const event of events) {
       const node = event.node_id;
-
-      if (!result[node] || event.last_updated > result[node].last_updated) {
+      if (!node) continue;
+      if (!result[node] || (event.last_updated || "") > (result[node].last_updated || "")) {
         result[node] = event;
       }
     }
-
     return result;
   }, [events]);
 
   const latestSensorByNode = useMemo(() => {
-    const result = { ...lastSensorData };
-
+    const result = {};
     for (const reading of sensorData) {
       const node = reading?.node_id;
       if (!node) continue;
-
       const previous = result[node] || {};
-      const previousMeasurements =
-        previous.measurements || {};
-
       result[node] = {
         ...previous,
         ...reading,
         measurements: {
-          ...previousMeasurements,
+          ...(previous.measurements || {}),
           ...(reading.measurements || {}),
         },
       };
     }
-
     return result;
-  }, [sensorData, lastSensorData]);
-
-  const criticalEvents = events.filter(
-    (event) =>
-      event.severity === "CRITICAL" ||
-      Number(event.risk_score || 0) >= 80
-  );
-
-  const highRiskEvents = events.filter(
-    (event) => Number(event.risk_score || 0) >= 60
-  );
-
-  const activeEvents = events.filter(
-    (event) => event.status === "active" || !event.status
-  );
+  }, [sensorData]);
 
   const openHazard = (hazard) => {
     setSelectedHazard(hazard);
@@ -311,10 +138,7 @@ function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <div
-          className="brand"
-          onClick={() => navigate("command")}
-        >
+        <div className="brand" onClick={() => navigate("command")}>
           <div className="brand-mark">
             <Shield size={23} />
           </div>
@@ -323,9 +147,8 @@ function App() {
             <div className="brand-name">
               ENVIGUARD <span>AI</span>
             </div>
-
             <div className="brand-subtitle">
-              ENVIRONMENTAL INTELLIGENCE
+              7-NODE HYBRID HARDWARE + LLM NETWORK
             </div>
           </div>
         </div>
@@ -337,49 +160,42 @@ function App() {
           >
             COMMAND
           </button>
-
           <button
             className={page === "map" ? "active" : ""}
             onClick={() => navigate("map")}
           >
             LIVE MAP
           </button>
-
           <button
             className={page === "nodes" ? "active" : ""}
             onClick={() => navigate("nodes")}
           >
             NODE NETWORK
           </button>
-
           <button
             className={page === "events" ? "active" : ""}
             onClick={() => navigate("events")}
           >
             EVENTS
           </button>
-
           <button
             className={page === "analyst" ? "active" : ""}
             onClick={() => navigate("analyst")}
           >
             AI ANALYST
           </button>
-
           <button
             className={page === "analytics" ? "active" : ""}
             onClick={() => navigate("analytics")}
           >
             ANALYTICS
           </button>
-
           <button
             className={page === "alerts" ? "active" : ""}
             onClick={() => navigate("alerts")}
           >
             ALERTS
           </button>
-
           <button
             className={page === "reports" ? "active" : ""}
             onClick={() => navigate("reports")}
@@ -388,9 +204,19 @@ function App() {
           </button>
         </nav>
 
-        <div className={`system-status ${backendOnline ? "online" : "offline"}`}>
+        <div
+          className={`system-status ${
+            backendOnline || firebaseLive ? "online" : "offline"
+          }`}
+        >
           <span className="status-dot"></span>
-          {backendOnline ? "SYSTEM ONLINE" : "API OFFLINE"}
+          {wsConnected
+            ? "LIVE WS + AI"
+            : firebaseLive
+            ? "FIREBASE LIVE"
+            : backendOnline
+            ? "SYSTEM ONLINE"
+            : "API OFFLINE"}
         </div>
       </header>
 
@@ -398,12 +224,16 @@ function App() {
         {page === "command" && (
           <CommandPage
             hazards={HAZARDS}
+            nodesById={nodesById}
             latestEvents={latestEvents}
             events={events}
             alerts={alerts}
             backendOnline={backendOnline}
+            wsConnected={wsConnected}
+            firebaseLive={firebaseLive}
+            llmStatus={llmStatus}
             loading={loading}
-            onRefresh={loadData}
+            onRefresh={refreshAll}
             onOpenHazard={openHazard}
             onNavigate={navigate}
           />
@@ -412,22 +242,32 @@ function App() {
         {page === "hazard" && selectedHazard && (
           <HazardPage
             hazard={selectedHazard}
+            nodeState={nodesById[selectedHazard.node]}
             event={latestEvents[selectedHazard.node]}
             sensorReading={latestSensorByNode[selectedHazard.node]}
             events={events}
             onBack={() => navigate("command")}
-            onRefresh={loadData}
+            onRefresh={refreshAll}
             onNavigate={navigate}
           />
         )}
 
-        {page === "map" && <LiveMap />}
+        {page === "map" && (
+          <LiveMap
+            nodes={nodes}
+            backendOnline={backendOnline}
+            wsConnected={wsConnected}
+            firebaseLive={firebaseLive}
+          />
+        )}
 
         {page === "nodes" && (
           <NodeNetworkPage
             hazards={HAZARDS}
+            nodesById={nodesById}
             latestEvents={latestEvents}
             backendOnline={backendOnline}
+            firebaseLive={firebaseLive}
             onOpenHazard={openHazard}
           />
         )}
@@ -435,29 +275,30 @@ function App() {
         {page === "events" && <EventsPageLive />}
 
         {page === "analyst" && (
-          <AnalystPage
-            hazards={HAZARDS}
-            latestEvents={latestEvents}
+          <AnalystPageLive
+            nodes={nodes}
+            llmStatus={llmStatus}
+            firebaseLive={firebaseLive}
+            wsConnected={wsConnected}
           />
         )}
 
         {page === "analytics" && (
           <AnalyticsPage
             hazards={HAZARDS}
+            nodesById={nodesById}
             latestEvents={latestEvents}
             events={events}
           />
         )}
 
         {page === "alerts" && (
-          <AlertsPage
-            alerts={alerts}
-            onOpenHazard={openHazard}
-          />
+          <AlertsPage alerts={alerts} onOpenHazard={openHazard} />
         )}
 
         {page === "reports" && (
           <ReportsPage
+            nodesById={nodesById}
             events={events}
             alerts={alerts}
             hazards={HAZARDS}
@@ -468,9 +309,13 @@ function App() {
       <footer>
         <span>ENVIGUARD AI</span>
         <span>•</span>
-        <span>MULTI-HAZARD ENVIRONMENTAL INTELLIGENCE NETWORK</span>
+        <span>MULTI-HAZARD HARDWARE + LLM ENVIRONMENTAL NETWORK</span>
         <span>•</span>
-        <span>7 HAZARDS</span>
+        <span>
+          {llmStatus?.llm_ready
+            ? `GEMINI LLM (${llmStatus.model})`
+            : "EDGE AI REASONING"}
+        </span>
       </footer>
     </div>
   );
@@ -482,21 +327,28 @@ function App() {
 
 function CommandPage({
   hazards,
+  nodesById,
   latestEvents,
   events,
   alerts,
   backendOnline,
+  wsConnected,
+  firebaseLive,
+  llmStatus,
   loading,
   onRefresh,
   onOpenHazard,
   onNavigate,
 }) {
-  const criticalCount = events.filter(
-    (e) => e.severity === "CRITICAL" || Number(e.risk_score) >= 80
+  const onlineNodeCount = hazards.filter((h) => nodesById[h.node]?.online).length;
+  const earlyWarningCount = hazards.filter(
+    (h) => nodesById[h.node]?.early_warning
   ).length;
-
-  const activeCount = events.filter(
-    (e) => e.status === "active" || !e.status
+  const criticalCount = hazards.filter(
+    (h) => Number(nodesById[h.node]?.risk_score || latestEvents[h.node]?.risk_score || 0) >= 80
+  ).length;
+  const highRiskCount = hazards.filter(
+    (h) => Number(nodesById[h.node]?.risk_score || latestEvents[h.node]?.risk_score || 0) >= 60
   ).length;
 
   return (
@@ -505,7 +357,7 @@ function CommandPage({
         <div className="hero-content">
           <div className="eyebrow">
             <span></span>
-            MULTI-HAZARD ENVIRONMENTAL INTELLIGENCE
+            REAL-TIME HARDWARE + BUILT-IN LLM EARLY WARNING
           </div>
 
           <h1>
@@ -517,9 +369,9 @@ function CommandPage({
           </h1>
 
           <p>
-            ENVIGUARD transforms distributed environmental sensor signals
-            into real-time risk intelligence, prediction and actionable
-            early warnings.
+            ENVIGUARD streams live telemetry from 7 physical disaster nodes via
+            Firebase RTDB and FastAPI WebSockets, running high-sensitivity
+            slope forecasting and Gemini LLM reasoning to predict threats early.
           </p>
 
           <div className="hero-actions">
@@ -536,7 +388,7 @@ function CommandPage({
               onClick={() => onNavigate("analyst")}
             >
               <Brain size={17} />
-              AI ANALYST
+              AI ANALYST & LLM
             </button>
           </div>
         </div>
@@ -550,7 +402,10 @@ function CommandPage({
           </div>
 
           {hazards.map((hazard, index) => {
+            const nodeState = nodesById[hazard.node];
             const event = latestEvents[hazard.node];
+            const liveRisk = Number(nodeState?.risk_score ?? event?.risk_score ?? 0);
+            const hasLive = Boolean(nodeState?.online || event);
 
             return (
               <div
@@ -562,9 +417,11 @@ function CommandPage({
                 <label>
                   {hazard.name.toUpperCase()}
                   <small>
-                    {event
-                      ? `${Number(event.risk_score || 0).toFixed(0)}% RISK`
-                      : "MONITORING"}
+                    {hasLive
+                      ? `${liveRisk.toFixed(0)}% RISK${
+                          nodeState?.early_warning ? " • EARLY" : ""
+                        }`
+                      : "WAITING"}
                   </small>
                 </label>
               </div>
@@ -578,27 +435,24 @@ function CommandPage({
       <section className="stats-strip">
         <Stat
           icon={<Activity />}
-          label="TOTAL EVENTS"
-          value={events.length}
+          label="LIVE HARDWARE NODES"
+          value={`${onlineNodeCount}/7`}
         />
-
         <Stat
           icon={<AlertTriangle />}
-          label="CRITICAL EVENTS"
+          label="CRITICAL NODES"
           value={criticalCount}
           danger
         />
-
         <Stat
           icon={<Gauge />}
-          label="HIGH RISK EVENTS"
-          value={events.filter((e) => Number(e.risk_score) >= 60).length}
+          label="EARLY WARNINGS"
+          value={earlyWarningCount}
         />
-
         <Stat
           icon={<Shield />}
-          label="ACTIVE EVENTS"
-          value={activeCount}
+          label="HIGH RISK / EVENTS"
+          value={`${highRiskCount} / ${events.length}`}
         />
       </section>
 
@@ -606,13 +460,10 @@ function CommandPage({
         <SectionHeading
           eyebrow="HAZARD NETWORK"
           title="Seven Environmental Threats."
-          subtitle="Continuous monitoring across distributed environmental sensor nodes."
+          subtitle="Continuous high-sensitivity monitoring across all 7 physical sensor nodes."
           right={
             <button className="refresh-btn" onClick={onRefresh}>
-              <RefreshCw
-                size={16}
-                className={loading ? "spin" : ""}
-              />
+              <RefreshCw size={16} className={loading ? "spin" : ""} />
               REFRESH
             </button>
           }
@@ -620,8 +471,18 @@ function CommandPage({
 
         <div className="hazard-grid">
           {hazards.map((hazard) => {
+            const nodeState = nodesById[hazard.node];
             const event = latestEvents[hazard.node];
-            const risk = Number(event?.risk_score || 0);
+            const hasData = Boolean(
+              nodeState?.online ||
+                Object.keys(nodeState?.measurements || {}).length > 0 ||
+                event
+            );
+            const risk = Number(nodeState?.risk_score ?? event?.risk_score ?? 0);
+            const predRisk = Number(nodeState?.predicted_risk ?? risk);
+            const severity = hasData
+              ? nodeState?.severity || event?.severity || getSeverityFromRisk(risk)
+              : "WAITING";
             const Icon = hazard.icon;
 
             return (
@@ -644,33 +505,31 @@ function CommandPage({
                 <div className="hazard-name">{hazard.name}</div>
 
                 <div className="hazard-node">
-                  {hazard.node}
+                  {hazard.node} • {hazard.alias}
+                  {nodeState?.online ? " • LIVE" : ""}
                 </div>
 
                 <p>{hazard.description}</p>
 
                 <div className="risk-row">
                   <div>
-                    <small>RISK</small>
-
-                    <strong>
-                      {event ? `${risk.toFixed(1)}%` : "--"}
-                    </strong>
+                    <small>
+                      {hasData
+                        ? `PREDICTED: ${predRisk.toFixed(1)}%`
+                        : "RISK"}
+                    </small>
+                    <strong>{hasData ? `${risk.toFixed(1)}%` : "--"}</strong>
                   </div>
 
-                  <span
-                    className={`severity-dot ${getRiskClass(risk)}`}
-                  >
-                    {event ? getSeverity(risk) : "WAITING"}
+                  <span className={`severity-dot ${getRiskColorClass(risk)}`}>
+                    {nodeState?.early_warning && severity === "SAFE"
+                      ? "EARLY WATCH"
+                      : severity}
                   </span>
                 </div>
 
                 <div className="risk-line">
-                  <span
-                    style={{
-                      width: `${Math.min(risk, 100)}%`,
-                    }}
-                  ></span>
+                  <span style={{ width: `${Math.min(risk, 100)}%` }}></span>
                 </div>
               </button>
             );
@@ -682,21 +541,26 @@ function CommandPage({
         <div className="panel">
           <SectionHeading
             eyebrow="THREAT ANALYSIS"
-            title="Risk Overview"
-            subtitle="Latest risk intelligence from all monitoring nodes."
+            title="Live & Predicted Risk Overview"
+            subtitle="Real-time risk vs near-term predicted escalation across all 7 nodes."
           />
 
           <div className="risk-list">
             {hazards.map((hazard) => {
+              const nodeState = nodesById[hazard.node];
               const event = latestEvents[hazard.node];
-              const risk = Number(event?.risk_score || 0);
+              const hasData = Boolean(nodeState?.online || event);
+              const risk = Number(nodeState?.risk_score ?? event?.risk_score ?? 0);
+              const pred = Number(nodeState?.predicted_risk ?? risk);
 
               return (
                 <div className="risk-item" key={hazard.key}>
                   <div className="risk-label">
                     <span>{hazard.name}</span>
                     <strong>
-                      {event ? `${risk.toFixed(1)}%` : "--"}
+                      {hasData
+                        ? `${risk.toFixed(1)}% → ${pred.toFixed(1)}%`
+                        : "--"}
                     </strong>
                   </div>
 
@@ -718,7 +582,7 @@ function CommandPage({
           <SectionHeading
             eyebrow="LIVE WARNINGS"
             title="Active Alerts"
-            subtitle="Latest environmental warnings."
+            subtitle="Latest early-warning and critical alerts."
             right={
               <button
                 className="text-btn"
@@ -730,25 +594,18 @@ function CommandPage({
           />
 
           {alerts.length === 0 ? (
-            <EmptyState
-              icon={<CheckCircle2 />}
-              text="No active alerts."
-            />
+            <EmptyState icon={<CheckCircle2 />} text="No active alerts." />
           ) : (
             <div className="alert-preview">
               {alerts.slice(0, 5).map((alert, index) => (
                 <div className="alert-row" key={alert.id || index}>
                   <AlertTriangle size={18} />
-
                   <div>
-                    <strong>
-                      {formatName(alert.hazard)}
-                    </strong>
+                    <strong>{formatName(alert.hazard)}</strong>
                     <span>
                       {alert.message || "Environmental alert detected"}
                     </span>
                   </div>
-
                   <ChevronRight size={16} />
                 </div>
               ))}
@@ -760,12 +617,18 @@ function CommandPage({
       <div className="system-banner">
         <div>
           <span className="live-dot"></span>
-          SYSTEM {backendOnline ? "ONLINE" : "OFFLINE"}
+          {wsConnected
+            ? "REAL-TIME WEBSOCKET + FIREBASE HYBRID ACTIVE"
+            : backendOnline
+            ? "SYSTEM ONLINE"
+            : "BACKEND OFFLINE"}
         </div>
 
         <p>
           {backendOnline
-            ? "Connected to ENVIGUARD environmental intelligence API."
+            ? `Streaming 7-node hardware telemetry (${onlineNodeCount}/7 active). LLM Engine: ${llmStatus.provider}. Firebase: ${
+                firebaseLive ? "Connected" : "Server Bridge"
+              }.`
             : "Backend unavailable. Start the FastAPI server."}
         </p>
       </div>
@@ -779,25 +642,31 @@ function CommandPage({
 
 function NodeNetworkPage({
   hazards,
+  nodesById,
   latestEvents,
   backendOnline,
+  firebaseLive,
   onOpenHazard,
 }) {
   const onlineNodes = hazards.filter(
-    (hazard) => Boolean(latestEvents[hazard.node])
+    (hazard) => Boolean(nodesById[hazard.node]?.online || latestEvents[hazard.node])
   ).length;
 
   const highRiskNodes = hazards.filter((hazard) => {
-    const risk = Number(latestEvents[hazard.node]?.risk_score || 0);
+    const risk = Number(
+      nodesById[hazard.node]?.risk_score ?? latestEvents[hazard.node]?.risk_score ?? 0
+    );
     return risk >= 60;
   }).length;
+
+  const earlyNodes = hazards.filter((h) => nodesById[h.node]?.early_warning).length;
 
   return (
     <div className="page">
       <PageTitle
-        eyebrow="DISTRIBUTED EDGE INTELLIGENCE"
+        eyebrow="DISTRIBUTED HARDWARE + EDGE INTELLIGENCE"
         title="7-NODE ENVIGUARD NETWORK"
-        subtitle="Each environmental monitoring node is treated as an independent edge intelligence unit."
+        subtitle="Real-time status, signal quality, Firebase telemetry source, and early disaster prediction for each hardware node."
       />
 
       <section
@@ -811,35 +680,39 @@ function NodeNetworkPage({
         <div className="panel" style={{ padding: "18px" }}>
           <div className="mini-eyebrow">TOTAL NODES</div>
           <strong style={{ fontSize: "30px" }}>07</strong>
-          <p style={{ margin: "6px 0 0" }}>Distributed monitoring units</p>
+          <p style={{ margin: "6px 0 0" }}>Physical disaster nodes</p>
         </div>
 
         <div className="panel" style={{ padding: "18px" }}>
-          <div className="mini-eyebrow">DATA ACTIVE</div>
+          <div className="mini-eyebrow">LIVE STREAMING</div>
           <strong style={{ fontSize: "30px" }}>{onlineNodes}/7</strong>
-          <p style={{ margin: "6px 0 0" }}>Nodes reporting event data</p>
+          <p style={{ margin: "6px 0 0" }}>
+            {firebaseLive ? "Firebase RTDB + API live" : "Telemetry reporting"}
+          </p>
         </div>
 
         <div className="panel" style={{ padding: "18px" }}>
-          <div className="mini-eyebrow">HIGH RISK</div>
-          <strong style={{ fontSize: "30px" }}>{highRiskNodes}</strong>
-          <p style={{ margin: "6px 0 0" }}>Nodes above 60% risk</p>
+          <div className="mini-eyebrow">EARLY / HIGH RISK</div>
+          <strong style={{ fontSize: "30px" }}>
+            {earlyNodes} / {highRiskNodes}
+          </strong>
+          <p style={{ margin: "6px 0 0" }}>Early warnings / High risk</p>
         </div>
 
         <div className="panel" style={{ padding: "18px" }}>
-          <div className="mini-eyebrow">EDGE MODE</div>
+          <div className="mini-eyebrow">HYBRID SYNC</div>
           <strong style={{ fontSize: "18px" }}>
             {backendOnline ? "CONNECTED" : "LOCAL READY"}
           </strong>
-          <p style={{ margin: "6px 0 0" }}>Local decision architecture ready</p>
+          <p style={{ margin: "6px 0 0" }}>Sensitivity conditioning active</p>
         </div>
       </section>
 
       <section className="section">
         <SectionHeading
-          eyebrow="NODE-BY-NODE INTELLIGENCE"
-          title="Independent Monitoring Units"
-          subtitle="Every node has its own hazard profile, risk state and edge-AI readiness."
+          eyebrow="NODE-BY-NODE TELEMETRY"
+          title="Live Hardware Monitoring Units"
+          subtitle="Click any node to inspect raw & smoothed sensor channels, slope prediction, and LLM analysis."
         />
 
         <div
@@ -850,11 +723,21 @@ function NodeNetworkPage({
           }}
         >
           {hazards.map((hazard, index) => {
+            const nodeState = nodesById[hazard.node];
             const event = latestEvents[hazard.node];
-            const risk = Number(event?.risk_score || 0);
-            const severity = getSeverity(risk);
+            const active = Boolean(
+              nodeState?.online ||
+                Object.keys(nodeState?.measurements || {}).length > 0 ||
+                event
+            );
+            const risk = Number(nodeState?.risk_score ?? event?.risk_score ?? 0);
+            const predRisk = Number(nodeState?.predicted_risk ?? risk);
+            const severity = nodeState?.severity || getSeverityFromRisk(risk);
+            const signalQ = Number(nodeState?.signal_quality || 0);
+            const sourceLabel = String(
+              nodeState?.data_source || (active ? "api" : "waiting")
+            ).toUpperCase();
             const Icon = hazard.icon;
-            const active = Boolean(event);
 
             return (
               <button
@@ -868,7 +751,7 @@ function NodeNetworkPage({
                   background: "rgba(7,17,30,0.88)",
                   color: "inherit",
                   cursor: "pointer",
-                  minHeight: "235px",
+                  minHeight: "245px",
                 }}
               >
                 <div
@@ -876,7 +759,7 @@ function NodeNetworkPage({
                     display: "flex",
                     justifyContent: "space-between",
                     alignItems: "center",
-                    marginBottom: "16px",
+                    marginBottom: "14px",
                   }}
                 >
                   <div
@@ -904,7 +787,7 @@ function NodeNetworkPage({
                       color: active ? "#6ee7a0" : "#aeb9c7",
                     }}
                   >
-                    {active ? "● ONLINE" : "○ WAITING"}
+                    {active ? `● ${sourceLabel}` : "○ WAITING"}
                   </span>
                 </div>
 
@@ -917,31 +800,42 @@ function NodeNetworkPage({
                     marginTop: "3px",
                     fontSize: "12px",
                     letterSpacing: "0.1em",
-                    opacity: 0.65,
+                    opacity: 0.7,
                   }}
                 >
-                  NODE {String(index + 1).padStart(2, "0")} • {hazard.node}
+                  NODE {String(index + 1).padStart(2, "0")} • {hazard.node} ({hazard.alias})
                 </div>
 
                 <div
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "1fr 1fr",
+                    gridTemplateColumns: "1fr 1fr 1fr",
                     gap: "10px",
-                    marginTop: "18px",
+                    marginTop: "16px",
                   }}
                 >
                   <div>
                     <small>RISK</small>
-                    <div style={{ fontSize: "22px", fontWeight: 800 }}>
+                    <div style={{ fontSize: "20px", fontWeight: 800 }}>
                       {active ? `${risk.toFixed(1)}%` : "--"}
                     </div>
                   </div>
 
                   <div>
+                    <small>PREDICTED</small>
+                    <div style={{ fontSize: "20px", fontWeight: 800, color: "#38bdf8" }}>
+                      {active ? `${predRisk.toFixed(1)}%` : "--"}
+                    </div>
+                  </div>
+
+                  <div>
                     <small>STATUS</small>
-                    <div style={{ fontSize: "15px", fontWeight: 800 }}>
-                      {active ? severity : "WAITING"}
+                    <div style={{ fontSize: "14px", fontWeight: 800 }}>
+                      {active
+                        ? nodeState?.early_warning && severity === "SAFE"
+                          ? "EARLY"
+                          : severity
+                        : "WAITING"}
                     </div>
                   </div>
                 </div>
@@ -972,38 +866,30 @@ function NodeNetworkPage({
                     justifyContent: "space-between",
                     marginTop: "13px",
                     fontSize: "11px",
-                    opacity: 0.7,
+                    opacity: 0.75,
                   }}
                 >
-                  <span>EDGE AI: READY</span>
-                  <span>VIEW NODE →</span>
+                  <span>
+                    SIGNAL: {active ? `${signalQ.toFixed(0)}%` : "STANDBY"}
+                  </span>
+                  <span>INVESTIGATE →</span>
                 </div>
               </button>
             );
           })}
         </div>
       </section>
-
-      <div className="system-banner" style={{ marginTop: "24px" }}>
-        <div>
-          <span className="live-dot"></span>
-          EDGE-FIRST ARCHITECTURE
-        </div>
-        <p>
-          Nodes can evaluate local conditions first; cloud connectivity is used
-          for synchronization, analytics and the central dashboard.
-        </p>
-      </div>
     </div>
   );
 }
 
 /* =========================================================
-   HAZARD PAGE
+   HAZARD INVESTIGATION PAGE (Live Hardware + Prediction + LLM)
 ========================================================= */
 
 function HazardPage({
   hazard,
+  nodeState,
   event,
   sensorReading,
   events,
@@ -1013,62 +899,102 @@ function HazardPage({
 }) {
   const [prediction, setPrediction] = useState(null);
   const [predictionLoading, setPredictionLoading] = useState(false);
+  const [llmDetail, setLlmDetail] = useState(null);
+  const [llmLoading, setLlmLoading] = useState(false);
 
   const Icon = hazard.icon;
+  const risk = Number(nodeState?.risk_score ?? event?.risk_score ?? 0);
 
-  const risk = Number(event?.risk_score || 0);
-
-  // Keep the last valid telemetry values and support both the
-  // full water-quality format and the current ESP8266 format.
   const rawSensorData =
-    sensorReading?.measurements ||
-    event?.sensor_readings ||
-    {};
+    nodeState?.measurements && Object.keys(nodeState.measurements).length > 0
+      ? nodeState.measurements
+      : sensorReading?.measurements || event?.sensor_readings || {};
 
   const sensorData = {
     ...rawSensorData,
-
-    // Current ESP8266 water node fields
-    turbidity:
-      rawSensorData.turbidity ??
-      rawSensorData.turbidity_raw ??
-      null,
-
-    ph:
-      rawSensorData.ph ??
-      rawSensorData.ph_value ??
-      null,
-  };
-
-  const loadPrediction = async () => {
-    if (!event?.id) return;
-
-    setPredictionLoading(true);
-
-    try {
-      const response = await axios.get(
-        `${API}/prediction/${event.id}`
-      );
-
-      setPrediction(response.data?.prediction || response.data);
-    } catch (error) {
-      console.error("Prediction error:", error);
-    } finally {
-      setPredictionLoading(false);
-    }
+    turbidity: rawSensorData.turbidity ?? rawSensorData.turbidity_raw ?? null,
+    ph: rawSensorData.ph ?? rawSensorData.ph_value ?? null,
   };
 
   useEffect(() => {
-    loadPrediction();
-  }, [event?.id]);
+    let cancelled = false;
+    async function loadPredictionAndLlm() {
+      setPredictionLoading(true);
+      try {
+        const url = event?.id
+          ? `${API}/prediction/${event.id}`
+          : `${API}/prediction/node/${hazard.node}`;
+        const response = await axios.get(url);
+        if (!cancelled && response.data) {
+          setPrediction(response.data);
+        }
+      } catch {
+        // NodeState already provides live predicted_risk if no prediction endpoint row exists yet
+      } finally {
+        if (!cancelled) setPredictionLoading(false);
+      }
 
-  const history = events
-    .filter((item) => item.node_id === hazard.node)
-    .slice(-10)
-    .map((item, index) => ({
-      name: index + 1,
-      risk: Number(item.risk_score || 0),
-    }));
+      setLlmLoading(true);
+      try {
+        const aiRes = await axios.post(`${API}/ai/analyze/${hazard.node}`);
+        if (!cancelled && aiRes.data?.analysis) {
+          setLlmDetail(aiRes.data.analysis);
+        }
+      } catch {
+        // Optional
+      } finally {
+        if (!cancelled) setLlmLoading(false);
+      }
+    }
+
+    loadPredictionAndLlm();
+    return () => {
+      cancelled = true;
+    };
+  }, [hazard.node, event?.id]);
+
+  const predictedRiskVal =
+    prediction?.predicted_risk ?? nodeState?.predicted_risk ?? risk;
+  const confidenceVal =
+    prediction?.confidence ?? nodeState?.confidence ?? event?.confidence ?? 0;
+  const trendVal =
+    prediction?.direction ||
+    nodeState?.direction ||
+    nodeState?.trend ||
+    event?.trend ||
+    "MONITORING";
+  const predictionText =
+    llmDetail?.situation_summary ||
+    prediction?.prediction ||
+    nodeState?.prediction ||
+    event?.prediction ||
+    "Monitoring current sensor trends for emerging disaster risk.";
+  const ttcMin =
+    prediction?.time_to_critical_minutes ?? nodeState?.time_to_critical_minutes;
+
+  const history = useMemo(() => {
+    const nodeHist = Array.isArray(nodeState?.risk_history)
+      ? nodeState.risk_history
+      : [];
+    if (nodeHist.length > 0) {
+      return nodeHist.slice(-15).map((item, idx) => ({
+        name: idx + 1,
+        risk: Number(item.risk_score || 0),
+      }));
+    }
+    return events
+      .filter((item) => item.node_id === hazard.node)
+      .slice(-12)
+      .map((item, index) => ({
+        name: index + 1,
+        risk: Number(item.risk_score || 0),
+      }));
+  }, [nodeState, events, hazard.node]);
+
+  const extraParams = Object.keys(sensorData).filter(
+    (k) => !hazard.parameters.includes(k)
+  );
+  const displayParams = [...hazard.parameters, ...extraParams.slice(0, 4)];
 
   return (
     <div className="page">
@@ -1087,9 +1013,7 @@ function HazardPage({
       <section className="hazard-header">
         <div
           className="large-hazard-icon"
-          style={{
-            "--hazard-color": hazard.color,
-          }}
+          style={{ "--hazard-color": hazard.color }}
         >
           <Icon size={42} />
         </div>
@@ -1097,15 +1021,19 @@ function HazardPage({
         <div>
           <div className="eyebrow">
             <span></span>
-            ENVIRONMENTAL HAZARD MONITORING
+            REAL-TIME HARDWARE TELEMETRY & EARLY FORECAST
           </div>
 
           <h1>{hazard.name}</h1>
 
           <p>
-            Node: <strong>{hazard.node}</strong>
-            {" • "}
-            {hazard.description}
+            Node: <strong>{hazard.node}</strong> ({hazard.alias}) {" • "}
+            Source:{" "}
+            <strong>
+              {String(nodeState?.data_source || "waiting").toUpperCase()}
+            </strong>{" "}
+            {" • "} Signal Quality:{" "}
+            <strong>{Number(nodeState?.signal_quality || 0).toFixed(0)}%</strong>
           </p>
         </div>
       </section>
@@ -1119,27 +1047,19 @@ function HazardPage({
 
         <DetailStat
           label="PREDICTED RISK"
-          value={
-            prediction?.predicted_risk !== undefined
-              ? `${Number(prediction.predicted_risk).toFixed(1)}%`
-              : "--"
-          }
+          value={`${Number(predictedRiskVal).toFixed(1)}%`}
           color="red"
         />
 
         <DetailStat
           label="CONFIDENCE"
-          value={
-            event?.confidence !== undefined
-              ? `${event.confidence}%`
-              : "--"
-          }
+          value={`${Number(confidenceVal).toFixed(0)}%`}
           color="green"
         />
 
         <DetailStat
-          label="TREND"
-          value={event?.trend || "--"}
+          label={ttcMin != null ? "TIME TO CRITICAL" : "TREND"}
+          value={ttcMin != null ? `~${ttcMin} min` : trendVal}
           color="cyan"
         />
       </section>
@@ -1149,26 +1069,27 @@ function HazardPage({
           <SectionHeading
             eyebrow="GEOSPATIAL INTELLIGENCE"
             title="Sensor Location"
-            subtitle={`${event?.location?.latitude || "11.0168"}, ${
-              event?.location?.longitude || "76.9558"
+            subtitle={`${nodeState?.latitude ?? hazard.latitude}, ${
+              nodeState?.longitude ?? hazard.longitude
             }`}
           />
 
           <EnvironmentalMap
             hazard={hazard}
+            nodeState={nodeState}
             event={event}
           />
         </div>
 
         <div className="panel">
           <SectionHeading
-            eyebrow="REAL-TIME TELEMETRY"
+            eyebrow="CONDITIONED HARDWARE TELEMETRY"
             title="Live Sensor Parameters"
-            subtitle={`Latest readings from ${hazard.node}`}
+            subtitle={`Smoothed calibrated readings from ${hazard.node}`}
           />
 
           <div className="parameter-grid">
-            {hazard.parameters.map((parameter) => (
+            {displayParams.map((parameter) => (
               <ParameterCard
                 key={parameter}
                 name={parameter}
@@ -1183,8 +1104,8 @@ function HazardPage({
         <div className="panel">
           <SectionHeading
             eyebrow="TEMPORAL ANALYSIS"
-            title="Risk Trend"
-            subtitle="Recent risk score progression."
+            title="Risk Trajectory"
+            subtitle="Live risk score progression from sensor stream."
           />
 
           <div className="chart-container">
@@ -1212,21 +1133,9 @@ function HazardPage({
                     </linearGradient>
                   </defs>
 
-                  <CartesianGrid
-                    stroke="#1d3045"
-                    strokeDasharray="3 3"
-                  />
-
-                  <XAxis
-                    dataKey="name"
-                    stroke="#55718c"
-                  />
-
-                  <YAxis
-                    domain={[0, 100]}
-                    stroke="#55718c"
-                  />
-
+                  <CartesianGrid stroke="#1d3045" strokeDasharray="3 3" />
+                  <XAxis dataKey="name" stroke="#55718c" />
+                  <YAxis domain={[0, 100]} stroke="#55718c" />
                   <Tooltip
                     contentStyle={{
                       background: "#07111e",
@@ -1234,7 +1143,6 @@ function HazardPage({
                       borderRadius: "8px",
                     }}
                   />
-
                   <Area
                     type="monotone"
                     dataKey="risk"
@@ -1255,9 +1163,13 @@ function HazardPage({
 
         <div className="panel">
           <SectionHeading
-            eyebrow="AI ENVIRONMENTAL INTELLIGENCE"
+            eyebrow="BUILT-IN LLM REASONING"
             title="AI Analyst"
-            subtitle="Prediction generated from current environmental conditions."
+            subtitle={
+              llmDetail?.engine_mode
+                ? `Engine: ${llmDetail.engine_mode}`
+                : "Early-warning intelligence & LLM guidance."
+            }
           />
 
           <div className="ai-box">
@@ -1265,43 +1177,28 @@ function HazardPage({
               <Brain size={25} />
             </div>
 
-            {predictionLoading ? (
-              <p>Analyzing environmental conditions...</p>
+            {predictionLoading && llmLoading ? (
+              <p>Analyzing live sensor telemetry...</p>
             ) : (
               <>
-                <h3>
-                  {prediction?.prediction ||
-                    "Environmental intelligence analysis available."}
-                </h3>
+                <h3>{predictionText}</h3>
 
                 <p>
-                  {prediction?.direction
-                    ? `Current direction: ${prediction.direction}.`
-                    : event?.prediction ||
-                      "Monitoring current sensor trends for emerging risk."}
+                  {llmDetail?.early_warning_verdict ||
+                    `Current trajectory: ${trendVal}. Rate: ${Number(
+                      nodeState?.rate_per_minute || 0
+                    ).toFixed(2)}%/min.`}
                 </p>
 
                 <div className="ai-metrics">
                   <div>
-                    <span>PREDICTED RISK</span>
-                    <strong>
-                      {prediction?.predicted_risk !== undefined
-                        ? `${Number(
-                            prediction.predicted_risk
-                          ).toFixed(1)}%`
-                        : "--"}
-                    </strong>
+                    <span>PREDICTED (5–10M)</span>
+                    <strong>{Number(predictedRiskVal).toFixed(1)}%</strong>
                   </div>
 
                   <div>
                     <span>CONFIDENCE</span>
-                    <strong>
-                      {prediction?.confidence !== undefined
-                        ? `${prediction.confidence}%`
-                        : event?.confidence
-                        ? `${event.confidence}%`
-                        : "--"}
-                    </strong>
+                    <strong>{Number(confidenceVal).toFixed(0)}%</strong>
                   </div>
                 </div>
 
@@ -1310,7 +1207,7 @@ function HazardPage({
                   onClick={() => onNavigate("analyst")}
                 >
                   <Brain size={16} />
-                  OPEN FULL AI ANALYST
+                  OPEN FULL AI ANALYST & COPILOT
                 </button>
               </>
             )}
@@ -1322,255 +1219,26 @@ function HazardPage({
 }
 
 /* =========================================================
-   LIVE MAP
-========================================================= */
-
-function MapPage({ hazards, latestEvents, onOpenHazard }) {
-  return (
-    <div className="page">
-      <PageTitle
-        eyebrow="GEOSPATIAL ENVIRONMENTAL INTELLIGENCE"
-        title="LIVE HAZARD MAP"
-        subtitle="Distributed sensor network and real-time environmental threat visualization."
-      />
-
-      <div className="full-map">
-        <div className="map-grid"></div>
-
-        <div className="map-lines"></div>
-
-        {hazards.map((hazard, index) => {
-          const event = latestEvents[hazard.node];
-          const risk = Number(event?.risk_score || 0);
-
-          return (
-            <button
-              key={hazard.key}
-              className={`map-node node-${index + 1}`}
-              style={{ "--hazard-color": hazard.color }}
-              onClick={() => onOpenHazard(hazard)}
-            >
-              <span className="node-ring"></span>
-              <span className="node-core"></span>
-
-              <div className="node-label">
-                <strong>{hazard.name}</strong>
-                <small>{hazard.node}</small>
-                <em>{event ? `${risk.toFixed(0)}% RISK` : "WAITING"}</em>
-              </div>
-            </button>
-          );
-        })}
-
-        <div className="map-center">
-          <Globe2 size={75} />
-          <span>ENVIGUARD NETWORK</span>
-          <small>7 ACTIVE MONITORING NODES</small>
-        </div>
-      </div>
-
-      <div className="map-legend">
-        <span>
-          <i className="legend-safe"></i>
-          LOW
-        </span>
-
-        <span>
-          <i className="legend-warning"></i>
-          WARNING
-        </span>
-
-        <span>
-          <i className="legend-high"></i>
-          HIGH
-        </span>
-
-        <span>
-          <i className="legend-critical"></i>
-          CRITICAL
-        </span>
-      </div>
-    </div>
-  );
-}
-
-/* =========================================================
-   EVENTS
-========================================================= */
-
-function LegacyEventsPage({ events, onOpenHazard }) {
-  return (
-    <div className="page">
-      <PageTitle
-        eyebrow="EVENT INTELLIGENCE"
-        title="ENVIRONMENTAL EVENTS"
-        subtitle="Historical and active events detected across the ENVIGUARD sensor network."
-      />
-
-      <div className="panel table-panel">
-        <div className="table-head">
-          <span>EVENT</span>
-          <span>NODE</span>
-          <span>HAZARD</span>
-          <span>RISK</span>
-          <span>SEVERITY</span>
-          <span>STATUS</span>
-          <span></span>
-        </div>
-
-        {events.length === 0 ? (
-          <EmptyState
-            icon={<Activity />}
-            text="No environmental events available."
-          />
-        ) : (
-          events
-            .slice()
-            .reverse()
-            .map((event, index) => (
-              <div className="table-row" key={event.id || index}>
-                <span>#{event.id}</span>
-
-                <span className="mono">
-                  {event.node_id}
-                </span>
-
-                <span>
-                  {formatName(event.hazard)}
-                </span>
-
-                <strong>
-                  {Number(event.risk_score || 0).toFixed(1)}%
-                </strong>
-
-                <span
-                  className={`table-severity ${getRiskClass(
-                    Number(event.risk_score || 0)
-                  )}`}
-                >
-                  {event.severity ||
-                    getSeverity(Number(event.risk_score || 0))}
-                </span>
-
-                <span className="status-tag">
-                  {event.status || "ACTIVE"}
-                </span>
-
-                <button
-                  className="icon-btn"
-                  onClick={() => {
-                    const hazard = HAZARDS.find(
-                      (item) => item.node === event.node_id
-                    );
-
-                    if (hazard) onOpenHazard(hazard);
-                  }}
-                >
-                  <ChevronRight size={17} />
-                </button>
-              </div>
-            ))
-        )}
-      </div>
-    </div>
-  );
-}
-
-/* =========================================================
-   AI ANALYST
-========================================================= */
-
-function AnalystPage({ hazards, latestEvents }) {
-  return (
-    <div className="page">
-      <PageTitle
-        eyebrow="ENVIGUARD ARTIFICIAL INTELLIGENCE"
-        title="AI ENVIRONMENTAL ANALYST"
-        subtitle="Cross-hazard intelligence generated from sensor trends, risk scores and prediction signals."
-      />
-
-      <div className="analyst-hero">
-        <div className="analyst-icon">
-          <Brain size={38} />
-        </div>
-
-        <div>
-          <div className="eyebrow">
-            <span></span>
-            LIVE ENVIRONMENTAL REASONING
-          </div>
-
-          <h2>Threat intelligence across seven hazards.</h2>
-
-          <p>
-            ENVIGUARD continuously evaluates environmental conditions
-            and identifies emerging high-risk situations.
-          </p>
-        </div>
-      </div>
-
-      <div className="analyst-grid">
-        {hazards.map((hazard) => {
-          const event = latestEvents[hazard.node];
-          const risk = Number(event?.risk_score || 0);
-
-          return (
-            <div
-              className="analysis-card"
-              key={hazard.key}
-              style={{ "--hazard-color": hazard.color }}
-            >
-              <div className="analysis-title">
-                <hazard.icon size={20} />
-                <span>{hazard.name}</span>
-              </div>
-
-              <div className="analysis-risk">
-                {event ? `${risk.toFixed(1)}%` : "--"}
-              </div>
-
-              <div className="analysis-status">
-                {event
-                  ? event.prediction ||
-                    "Current environmental conditions are being monitored for emerging risk."
-                  : "Waiting for sensor data."}
-              </div>
-
-              <div className="analysis-footer">
-                <span>
-                  CONFIDENCE:{" "}
-                  {event?.confidence !== undefined
-                    ? `${event.confidence}%`
-                    : "--"}
-                </span>
-
-                <span>
-                  TREND: {event?.trend || "--"}
-                </span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-/* =========================================================
    ANALYTICS
 ========================================================= */
 
-function AnalyticsPage({ hazards, latestEvents, events }) {
+function AnalyticsPage({ hazards, nodesById, latestEvents, events }) {
   const chartData = hazards.map((hazard) => ({
     hazard: hazard.name,
-    risk: Number(latestEvents[hazard.node]?.risk_score || 0),
+    risk: Number(
+      nodesById[hazard.node]?.risk_score ?? latestEvents[hazard.node]?.risk_score ?? 0
+    ),
+    predicted: Number(
+      nodesById[hazard.node]?.predicted_risk ??
+        nodesById[hazard.node]?.risk_score ??
+        latestEvents[hazard.node]?.risk_score ??
+        0
+    ),
   }));
 
   const eventFrequency = hazards.map((hazard) => ({
     hazard: hazard.name,
-    events: events.filter(
-      (event) => event.node_id === hazard.node
-    ).length,
+    events: events.filter((event) => event.node_id === hazard.node).length,
   }));
 
   return (
@@ -1578,36 +1246,27 @@ function AnalyticsPage({ hazards, latestEvents, events }) {
       <PageTitle
         eyebrow="ENVIRONMENTAL DATA ANALYTICS"
         title="THREAT ANALYTICS"
-        subtitle="Cross-hazard risk comparison and event intelligence."
+        subtitle="Cross-hazard current vs predicted risk comparison and event distribution."
       />
 
       <div className="two-column">
         <div className="panel chart-panel">
           <SectionHeading
-            eyebrow="RISK DISTRIBUTION"
-            title="Current Hazard Risk"
-            subtitle="Latest risk score for each monitored hazard."
+            eyebrow="RISK & FORECAST DISTRIBUTION"
+            title="Current vs Predicted Risk"
+            subtitle="Live and near-term forecast risk for each of the 7 nodes."
           />
 
           <div className="chart-container large">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData}>
-                <CartesianGrid
-                  stroke="#1d3045"
-                  strokeDasharray="3 3"
-                />
-
+                <CartesianGrid stroke="#1d3045" strokeDasharray="3 3" />
                 <XAxis
                   dataKey="hazard"
                   stroke="#55718c"
                   tick={{ fontSize: 10 }}
                 />
-
-                <YAxis
-                  domain={[0, 100]}
-                  stroke="#55718c"
-                />
-
+                <YAxis domain={[0, 100]} stroke="#55718c" />
                 <Tooltip
                   contentStyle={{
                     background: "#07111e",
@@ -1615,12 +1274,8 @@ function AnalyticsPage({ hazards, latestEvents, events }) {
                     borderRadius: "8px",
                   }}
                 />
-
-                <Bar
-                  dataKey="risk"
-                  fill="#22d3ee"
-                  radius={[4, 4, 0, 0]}
-                />
+                <Bar dataKey="risk" fill="#22d3ee" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="predicted" fill="#fb923c" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -1630,25 +1285,19 @@ function AnalyticsPage({ hazards, latestEvents, events }) {
           <SectionHeading
             eyebrow="EVENT DISTRIBUTION"
             title="Event Frequency"
-            subtitle="Detected events by monitoring node."
+            subtitle="Detected threshold & early-warning events per node."
           />
 
           <div className="chart-container large">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={eventFrequency}>
-                <CartesianGrid
-                  stroke="#1d3045"
-                  strokeDasharray="3 3"
-                />
-
+                <CartesianGrid stroke="#1d3045" strokeDasharray="3 3" />
                 <XAxis
                   dataKey="hazard"
                   stroke="#55718c"
                   tick={{ fontSize: 10 }}
                 />
-
                 <YAxis stroke="#55718c" />
-
                 <Tooltip
                   contentStyle={{
                     background: "#07111e",
@@ -1656,12 +1305,7 @@ function AnalyticsPage({ hazards, latestEvents, events }) {
                     borderRadius: "8px",
                   }}
                 />
-
-                <Bar
-                  dataKey="events"
-                  fill="#a78bfa"
-                  radius={[4, 4, 0, 0]}
-                />
+                <Bar dataKey="events" fill="#a78bfa" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -1681,7 +1325,7 @@ function AlertsPage({ alerts, onOpenHazard }) {
       <PageTitle
         eyebrow="THREAT NOTIFICATION CENTER"
         title="ENVIRONMENTAL ALERTS"
-        subtitle="Critical and high-priority environmental warnings."
+        subtitle="Early-warning, high-priority, and critical environmental alerts."
       />
 
       <div className="alert-list-page">
@@ -1694,9 +1338,7 @@ function AlertsPage({ alerts, onOpenHazard }) {
           </div>
         ) : (
           alerts.map((alert, index) => {
-            const hazard = HAZARDS.find(
-              (item) => item.node === alert.node_id
-            );
+            const hazard = HAZARDS.find((item) => item.node === alert.node_id);
 
             return (
               <div className="big-alert" key={alert.id || index}>
@@ -1711,13 +1353,10 @@ function AlertsPage({ alerts, onOpenHazard }) {
                     {alert.node_id || "UNKNOWN NODE"}
                   </div>
 
-                  <h3>
-                    {formatName(alert.hazard)}
-                  </h3>
+                  <h3>{formatName(alert.hazard)}</h3>
 
                   <p>
-                    {alert.message ||
-                      "Environmental threshold exceeded."}
+                    {alert.message || "Environmental threshold exceeded."}
                   </p>
                 </div>
 
@@ -1743,7 +1382,7 @@ function AlertsPage({ alerts, onOpenHazard }) {
    REPORTS
 ========================================================= */
 
-function ReportsPage({ events, alerts, hazards }) {
+function ReportsPage({ nodesById, events, alerts, hazards }) {
   const generateReport = () => {
     const lines = [
       "ENVIGUARD AI",
@@ -1754,38 +1393,29 @@ function ReportsPage({ events, alerts, hazards }) {
       `Total Events: ${events.length}`,
       `Total Alerts: ${alerts.length}`,
       "",
-      "HAZARD SUMMARY",
-      "--------------",
+      "7-NODE LIVE TELEMETRY & FORECAST SUMMARY",
+      "----------------------------------------",
     ];
 
     hazards.forEach((hazard) => {
-      const hazardEvents = events.filter(
-        (event) => event.node_id === hazard.node
-      );
-
-      const latest = hazardEvents[hazardEvents.length - 1];
-
+      const node = nodesById[hazard.node];
+      const risk = Number(node?.risk_score || 0);
+      const pred = Number(node?.predicted_risk ?? risk);
       lines.push(
-        `${hazard.name} (${hazard.node}) - ${
-          latest
-            ? `${Number(latest.risk_score || 0).toFixed(1)}% risk`
-            : "No data"
+        `${hazard.name} (${hazard.node} / ${hazard.alias}) - ${
+          node?.online
+            ? `${risk.toFixed(1)}% current | ${pred.toFixed(1)}% predicted | ${node.severity}`
+            : "Waiting for telemetry"
         }`
       );
     });
 
-    const blob = new Blob([lines.join("\n")], {
-      type: "text/plain",
-    });
-
+    const blob = new Blob([lines.join("\n")], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-
     link.href = url;
     link.download = "enviguard-environmental-report.txt";
-
     link.click();
-
     URL.revokeObjectURL(url);
   };
 
@@ -1794,24 +1424,18 @@ function ReportsPage({ events, alerts, hazards }) {
       <PageTitle
         eyebrow="ENVIRONMENTAL INTELLIGENCE REPORTING"
         title="REPORT CENTER"
-        subtitle="Generate a snapshot of current ENVIGUARD environmental intelligence."
+        subtitle="Generate a snapshot of current ENVIGUARD 7-node live telemetry, forecasts, and alerts."
       />
 
       <div className="report-grid">
         <div className="report-card">
           <FileText size={30} />
-
           <h3>Environmental Report</h3>
-
           <p>
-            Generate a text report containing the current seven-hazard
-            network status, event counts and risk summary.
+            Download a text report containing live seven-hazard risk scores,
+            predicted escalation, event counts, and alert summary.
           </p>
-
-          <button
-            className="primary-btn"
-            onClick={generateReport}
-          >
+          <button className="primary-btn" onClick={generateReport}>
             <FileText size={16} />
             GENERATE REPORT
           </button>
@@ -1819,25 +1443,15 @@ function ReportsPage({ events, alerts, hazards }) {
 
         <div className="report-card">
           <Activity size={30} />
-
           <h3>Network Statistics</h3>
-
-          <div className="report-number">
-            {events.length}
-          </div>
-
+          <div className="report-number">{events.length}</div>
           <span>TOTAL EVENTS DETECTED</span>
         </div>
 
         <div className="report-card">
           <Bell size={30} />
-
           <h3>Alert Statistics</h3>
-
-          <div className="report-number">
-            {alerts.length}
-          </div>
-
+          <div className="report-number">{alerts.length}</div>
           <span>TOTAL ALERTS GENERATED</span>
         </div>
       </div>
@@ -1853,7 +1467,6 @@ function Stat({ icon, label, value, danger }) {
   return (
     <div className={`stat ${danger ? "danger" : ""}`}>
       <div className="stat-icon">{icon}</div>
-
       <div>
         <span>{label}</span>
         <strong>{value}</strong>
@@ -1871,7 +1484,6 @@ function DetailStat({ label, value, color }) {
         {color === "green" && <Shield size={20} />}
         {color === "cyan" && <Activity size={20} />}
       </div>
-
       <div>
         <span>{label}</span>
         <strong>{value}</strong>
@@ -1884,62 +1496,33 @@ function ParameterCard({ name, value }) {
   return (
     <div className="parameter-card">
       <span>{formatName(name)}</span>
-
-      <strong>
-        {formatValue(value)}
-      </strong>
-
-      <small>
-        {name === "temperature"
-          ? "°C"
-          : name === "humidity" ||
-            name === "soil_moisture"
-          ? "%"
-          : name === "rainfall"
-          ? "mm"
-          : ""}
-      </small>
+      <strong>{formatValue(value)}</strong>
+      <small>{formatParameterUnit(name)}</small>
     </div>
   );
 }
 
-function SectionHeading({
-  eyebrow,
-  title,
-  subtitle,
-  right,
-}) {
+function SectionHeading({ eyebrow, title, subtitle, right }) {
   return (
     <div className="section-heading">
       <div>
-        <div className="mini-eyebrow">
-          {eyebrow}
-        </div>
-
+        <div className="mini-eyebrow">{eyebrow}</div>
         <h2>{title}</h2>
-
         {subtitle && <p>{subtitle}</p>}
       </div>
-
       {right}
     </div>
   );
 }
 
-function PageTitle({
-  eyebrow,
-  title,
-  subtitle,
-}) {
+function PageTitle({ eyebrow, title, subtitle }) {
   return (
     <div className="page-title">
       <div className="eyebrow">
         <span></span>
         {eyebrow}
       </div>
-
       <h1>{title}</h1>
-
       <p>{subtitle}</p>
     </div>
   );
@@ -1954,13 +1537,14 @@ function EmptyState({ icon, text }) {
   );
 }
 
-function EnvironmentalMap({ hazard, event }) {
-  const risk = Number(event?.risk_score || 0);
+function EnvironmentalMap({ hazard, nodeState, event }) {
+  const risk = Number(nodeState?.risk_score ?? event?.risk_score ?? 0);
+  const lat = nodeState?.latitude ?? event?.latitude ?? hazard.latitude;
+  const lng = nodeState?.longitude ?? event?.longitude ?? hazard.longitude;
 
   return (
     <div className="environment-map">
       <div className="map-grid"></div>
-
       <div className="map-road road-one"></div>
       <div className="map-road road-two"></div>
       <div className="map-road road-three"></div>
@@ -1970,7 +1554,6 @@ function EnvironmentalMap({ hazard, event }) {
         style={{ "--hazard-color": hazard.color }}
       >
         <span></span>
-
         <div className="location-label">
           <strong>{hazard.name}</strong>
           <small>{hazard.node}</small>
@@ -1979,9 +1562,9 @@ function EnvironmentalMap({ hazard, event }) {
       </div>
 
       <div className="map-coordinate">
-        LAT {event?.location?.latitude || "11.0168"}
+        LAT {lat}
         <br />
-        LNG {event?.location?.longitude || "76.9558"}
+        LNG {lng}
       </div>
 
       <div className="map-corner">

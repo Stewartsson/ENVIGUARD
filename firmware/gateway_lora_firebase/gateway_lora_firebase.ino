@@ -131,14 +131,21 @@ bool extractJsonString(const String &src, const char *key, String &out) {
   return true;
 }
 
-bool extractJsonNumber(const String &src, const char *key, float &out) {
+bool extractJsonDouble(const String &src, const char *key, double &out) {
   String pattern = String("\"") + key + "\":";
   int idx = src.indexOf(pattern);
   if (idx < 0) return false;
   int start = idx + pattern.length();
   int end = start;
   while (end < (int)src.length() && src[end] != ',' && src[end] != '}') end++;
-  out = src.substring(start, end).toFloat();
+  out = src.substring(start, end).toDouble();
+  return true;
+}
+
+bool extractJsonNumber(const String &src, const char *key, float &out) {
+  double val = 0.0;
+  if (!extractJsonDouble(src, key, val)) return false;
+  out = (float)val;
   return true;
 }
 
@@ -177,6 +184,19 @@ void pushPacketToCloud(const QueuedPacket &pkt) {
   extractJsonNumber(pkt.raw, "r", edgeRisk);
   extractJsonNumber(pkt.raw, "p", predRisk);
 
+  double lat = 0.0, lng = 0.0, gfVal = 0.0, svVal = 0.0;
+  bool hasLt = extractJsonDouble(pkt.raw, "lt", lat);
+  bool hasLn = extractJsonDouble(pkt.raw, "ln", lng);
+  extractJsonDouble(pkt.raw, "gf", gfVal);
+  extractJsonDouble(pkt.raw, "sv", svVal);
+  bool gpsFix = (gfVal > 0.5) && hasLt && hasLn && !(fabs(lat) < 0.001 && fabs(lng) < 0.001);
+
+  String gpsMeta = gpsFix
+    ? (String(",\"latitude\":") + String(lat, 5) +
+       ",\"longitude\":" + String(lng, 5) +
+       ",\"gps_fix\":true,\"satellites\":" + String((int)svVal))
+    : (String(",\"gps_fix\":false,\"satellites\":") + String((int)svVal));
+
   bool ntpSynced = false;
   String isoTs = getUtcIsoTimestamp(ntpSynced);
   const char *sev = (edgeRisk >= 80.0f) ? "CRITICAL" :
@@ -202,6 +222,7 @@ void pushPacketToCloud(const QueuedPacket &pkt) {
     ",\"severity\":\"" + sev +
     "\",\"status\":\"LIVE\",\"rssi\":" + String(pkt.rssi) +
     ",\"snr\":" + String(pkt.snr, 1) +
+    gpsMeta +
     ",\"last_update\":" + tsField +
     ",\"sensors\":" + sensorsJson + "}";
 
@@ -209,7 +230,8 @@ void pushPacketToCloud(const QueuedPacket &pkt) {
   if (http.begin(client, rtdbUrl)) {
     http.addHeader("Content-Type", "application/json");
     int code = http.PATCH(rtdbBody);
-    Serial.printf("[Firebase RTDB] PATCH /hazards/%s -> HTTP %d\n", hazardKey.c_str(), code);
+    Serial.printf("[Firebase RTDB] PATCH /hazards/%s -> HTTP %d (GPS=%s)\n",
+                  hazardKey.c_str(), code, gpsFix ? "FIX" : "WAIT");
     http.end();
   }
 
@@ -221,7 +243,9 @@ void pushPacketToCloud(const QueuedPacket &pkt) {
   String apiBody =
     String("{\"node\":\"") + nodeId +
     "\",\"hazard\":\"" + hazardKey +
-    "\",\"data_source\":\"lora_gateway\",\"sensors\":" + sensorsJson +
+    "\",\"data_source\":\"lora_gateway\"" +
+    gpsMeta +
+    ",\"sensors\":" + sensorsJson +
     (ntpSynced ? (String(",\"timestamp\":\"") + isoTs + "\"") : String("")) + "}";
 
   if (http.begin(client, BACKEND_API_URL)) {

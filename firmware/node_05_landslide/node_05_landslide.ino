@@ -6,6 +6,7 @@
 //   2. Capacitive Soil Moisture v1.2/v2.0 (ADC1 GPIO 35, 3.3V) -> soil_moisture (%)
 //   3. YL-83 Rain Sensor (ADC1 GPIO 34) + optional SW-420 Piezo (DO GPIO 25) -> rainfall, vibration
 // Comms: Ai-Thinker Ra-02 LoRa 433MHz (SPI) + SIM7600 4G LTE SMS (UART2)
+// GPS  : u-blox NEO-6M GPS (UART1 RX=GPIO 13 <- NEO-6M TXD, 9600 baud)
 // ============================================================================
 
 #include <EnviguardNodeLib.h>
@@ -32,7 +33,9 @@ EnviguardNode node(
   "landslide",
   4,
   ALERT_PHONES,
-  sizeof(ALERT_PHONES) / sizeof(ALERT_PHONES[0])
+  sizeof(ALERT_PHONES) / sizeof(ALERT_PHONES[0]),
+  11.78000,
+  76.22000
 );
 
 AdaptiveEma emaSoil, emaRain, emaVib, emaTilt;

@@ -6,6 +6,7 @@
 //   2. MQ-2 Gas & Smoke (ADC1 GPIO 34 via 10k/20k 5V divider) -> smoke, gas
 //   3. IR Flame Sensor YG1006 (DO GPIO 25 active-LOW, AO GPIO 35) -> flame (0/1)
 // Comms: Ai-Thinker Ra-02 LoRa 433MHz (SPI) + SIM7600 4G LTE SMS (UART2)
+// GPS  : u-blox NEO-6M GPS (UART1 RX=GPIO 13 <- NEO-6M TXD, 9600 baud)
 // ============================================================================
 
 #include <EnviguardNodeLib.h>
@@ -31,7 +32,9 @@ EnviguardNode node(
   "forest_fire",
   1,
   ALERT_PHONES,
-  sizeof(ALERT_PHONES) / sizeof(ALERT_PHONES[0])
+  sizeof(ALERT_PHONES) / sizeof(ALERT_PHONES[0]),
+  11.41020,
+  76.69500
 );
 
 AdaptiveEma emaTemp, emaHum, emaSmoke, emaGas;

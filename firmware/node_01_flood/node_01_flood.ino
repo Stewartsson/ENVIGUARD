@@ -7,6 +7,7 @@
 //   3. Capacitive Soil Moisture v1.2/v2.0 -> soil_moisture (%)
 //   4. (Optional) YF-S201 Hall Flow Sensor -> flow_rate (L/min proxy)
 // Comms: Ai-Thinker Ra-02 LoRa 433MHz (SPI) + SIM7600 4G LTE SMS (UART2)
+// GPS  : u-blox NEO-6M GPS (UART1 RX=GPIO 13 <- NEO-6M TXD, 9600 baud)
 // ============================================================================
 
 // Uncomment to allow direct Wi-Fi push when bench testing without Gateway:
@@ -22,7 +23,7 @@ using namespace enviguard;
 static const uint8_t PIN_TRIG = 25;         // JSN-SR04T TRIG
 static const uint8_t PIN_ECHO = 4;          // JSN-SR04T ECHO (use 10k/20k divider if 5V board!)
 static const uint8_t PIN_RAIN_ADC = 34;     // YL-83 AO (ADC1)
-static const uint8_t PIN_RAIN_PULSE = 13;   // Optional tipping bucket reed pulse
+static const uint8_t PIN_RAIN_PULSE = 32;   // Optional tipping bucket reed pulse (GPIO 13 used by NEO-6M GPS)
 static const uint8_t PIN_SOIL_ADC = 35;     // Capacitive Soil AO (ADC1, 3.3V powered)
 static const uint8_t PIN_FLOW_PULSE = 33;   // Optional YF-S201 flow pulse
 
@@ -45,7 +46,9 @@ EnviguardNode node(
   "flood",
   0,
   ALERT_PHONES,
-  sizeof(ALERT_PHONES) / sizeof(ALERT_PHONES[0])
+  sizeof(ALERT_PHONES) / sizeof(ALERT_PHONES[0]),
+  11.01680,
+  76.95580
 );
 
 AdaptiveEma emaWater, emaRain, emaSoil;

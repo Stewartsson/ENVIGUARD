@@ -7,6 +7,7 @@
 //   3. Optical Turbidity Probe (ADC1 GPIO 32 via 10k/20k divider) -> turbidity (NTU)
 //   4. DS18B20 Waterproof Temp Probe (OneWire GPIO 4 + 4.7k pullup) -> temperature (C)
 // Comms: Ai-Thinker Ra-02 LoRa 433MHz (SPI) + SIM7600 4G LTE SMS (UART2)
+// GPS  : u-blox NEO-6M GPS (UART1 RX=GPIO 13 <- NEO-6M TXD, 9600 baud)
 // Libraries: LoRa, OneWire, DallasTemperature
 // ============================================================================
 
@@ -38,7 +39,9 @@ EnviguardNode node(
   "water_quality",
   6,
   ALERT_PHONES,
-  sizeof(ALERT_PHONES) / sizeof(ALERT_PHONES[0])
+  sizeof(ALERT_PHONES) / sizeof(ALERT_PHONES[0]),
+  10.62000,
+  77.65000
 );
 
 OneWire oneWire(PIN_DS18B20);

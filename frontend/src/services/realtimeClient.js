@@ -139,6 +139,16 @@ export function useEnviguardRealtime() {
           ...existing,
           node_id: cid,
           hazard: entry.hazard || existing.hazard,
+          latitude:
+            typeof entry.latitude === "number" && Number.isFinite(entry.latitude)
+              ? entry.latitude
+              : existing.latitude,
+          longitude:
+            typeof entry.longitude === "number" && Number.isFinite(entry.longitude)
+              ? entry.longitude
+              : existing.longitude,
+          gps_fix: entry.gps_fix ?? existing.gps_fix,
+          satellites: entry.satellites ?? existing.satellites,
           online: true,
           device_status: entry.device_status || "online",
           data_source: "firebase_rtdb",

@@ -8,7 +8,9 @@
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <math.h>
+#include <stdlib.h>
 #include <esp_task_wdt.h>
+#include <esp_timer.h>
 #include <esp_idf_version.h>
 
 // ============================================================================
@@ -67,6 +69,19 @@
 #endif
 #ifndef STATUS_LED_PIN
   #define STATUS_LED_PIN 2
+#endif
+
+#ifndef GPS_RX_PIN
+  #define GPS_RX_PIN 13   // Connect to NEO-6M TXD across all 7 nodes
+#endif
+#ifndef GPS_TX_PIN
+  #define GPS_TX_PIN -1   // Optional; NEO-6M streams 9600 NMEA automatically
+#endif
+#ifndef GPS_BAUD
+  #define GPS_BAUD 9600
+#endif
+#ifndef USE_SOFT_GPS_SERIAL
+  #define USE_SOFT_GPS_SERIAL false // Set true only on Node 3 where UART1 drives PMS5003
 #endif
 
 #ifndef ENABLE_DIRECT_WIFI_UPLOAD
@@ -471,7 +486,195 @@ class Sim7600Sms {
 };
 
 // ============================================================================
-// MAIN ENVIGUARD NODE RUNTIME (LoRa Ra-02 + SIM7600 SMS + Optional Wi-Fi Sync)
+// NEO-6M GPS MODULE DRIVER ($GPRMC / $GPGGA NMEA + CRC + UART1/SoftRX)
+// ============================================================================
+class Neo6GpsReader {
+ public:
+  void begin(double defaultLat = 0.0, double defaultLng = 0.0) {
+    defaultLat_ = defaultLat;
+    defaultLng_ = defaultLng;
+    lat_ = defaultLat;
+    lng_ = defaultLng;
+    lineLen_ = 0;
+
+#if USE_SOFT_GPS_SERIAL
+    pinMode(GPS_RX_PIN, INPUT_PULLUP);
+    Serial.printf("[NEO-6M GPS] Soft-RX initialized on GPIO %d (9600 baud)\n", GPS_RX_PIN);
+#else
+    gpsSerial_.begin(GPS_BAUD, SERIAL_8N1, GPS_RX_PIN, GPS_TX_PIN);
+    Serial.printf("[NEO-6M GPS] UART1 initialized on RX=GPIO %d (%d baud)\n",
+                  GPS_RX_PIN, GPS_BAUD);
+#endif
+  }
+
+  void poll(uint32_t softWindowMs = 1150) {
+#if USE_SOFT_GPS_SERIAL
+    readSoftWindow(softWindowMs);
+#else
+    (void)softWindowMs;
+    while (gpsSerial_.available()) {
+      feedChar((char)gpsSerial_.read());
+    }
+#endif
+  }
+
+  bool hasFix() const { return hasValidFix_; }
+  bool isFreshFix(uint32_t maxAgeMs = 120000UL) const {
+    return hasValidFix_ && (millis() - lastFixMs_ <= maxAgeMs);
+  }
+  double latitude() const { return hasValidFix_ ? lat_ : defaultLat_; }
+  double longitude() const { return hasValidFix_ ? lng_ : defaultLng_; }
+  uint8_t satellites() const { return satellites_; }
+  float altitudeM() const { return altitudeM_; }
+
+ private:
+#if !USE_SOFT_GPS_SERIAL
+  HardwareSerial gpsSerial_{1};
+#endif
+  char lineBuf_[128];
+  size_t lineLen_ = 0;
+
+  double defaultLat_ = 0.0;
+  double defaultLng_ = 0.0;
+  double lat_ = 0.0;
+  double lng_ = 0.0;
+  float altitudeM_ = 0.0f;
+  uint8_t satellites_ = 0;
+  bool hasValidFix_ = false;
+  uint32_t lastFixMs_ = 0;
+
+  static double nmeaDegMinToDecimal(const char *valStr, char hemi) {
+    if (!valStr || valStr[0] == '\0') return 0.0;
+    double raw = atof(valStr);
+    if (raw <= 0.0) return 0.0;
+    double deg = floor(raw / 100.0);
+    double mins = raw - (deg * 100.0);
+    double dec = deg + (mins / 60.0);
+    if (hemi == 'S' || hemi == 'W') dec = -dec;
+    return dec;
+  }
+
+  static bool verifyChecksum(const char *s, int &starPosOut) {
+    if (!s || s[0] != '$') return false;
+    const char *star = strchr(s, '*');
+    if (!star || strlen(star) < 3) return false;
+    starPosOut = (int)(star - s);
+    uint8_t calc = 0;
+    for (int i = 1; i < starPosOut; i++) {
+      calc ^= (uint8_t)s[i];
+    }
+    char hexBuf[3] = { star[1], star[2], '\0' };
+    uint8_t expected = (uint8_t)strtol(hexBuf, nullptr, 16);
+    return calc == expected;
+  }
+
+  void feedChar(char c) {
+    if (c == '\r') return;
+    if (c == '$') {
+      lineLen_ = 0;
+      lineBuf_[lineLen_++] = '$';
+      return;
+    }
+    if (c == '\n') {
+      if (lineLen_ > 10 && lineBuf_[0] == '$') {
+        lineBuf_[lineLen_] = '\0';
+        processSentence(lineBuf_);
+      }
+      lineLen_ = 0;
+      return;
+    }
+    if (lineLen_ > 0 && lineLen_ < sizeof(lineBuf_) - 1) {
+      lineBuf_[lineLen_++] = c;
+    }
+  }
+
+  void processSentence(char *line) {
+    int starIdx = 0;
+    if (!verifyChecksum(line, starIdx)) return;
+    line[starIdx] = '\0';
+
+    // Manual comma split so empty ",," fields keep exact column index
+    char *fields[20];
+    uint8_t fCount = 0;
+    fields[fCount++] = line;
+    for (char *p = line; *p && fCount < 20; p++) {
+      if (*p == ',') {
+        *p = '\0';
+        fields[fCount++] = p + 1;
+      }
+    }
+    if (fCount < 7) return;
+
+    const char *type = fields[0];
+    bool isRmc = (strstr(type, "RMC") != nullptr);
+    bool isGga = (strstr(type, "GGA") != nullptr);
+
+    if (isRmc && fCount >= 7) {
+      if (fields[2][0] == 'A' && fields[3][0] != '\0' && fields[5][0] != '\0') {
+        double la = nmeaDegMinToDecimal(fields[3], fields[4][0]);
+        double ln = nmeaDegMinToDecimal(fields[5], fields[6][0]);
+        if (fabs(la) <= 90.0 && fabs(ln) <= 180.0 && !(fabs(la) < 0.001 && fabs(ln) < 0.001)) {
+          lat_ = la;
+          lng_ = ln;
+          hasValidFix_ = true;
+          lastFixMs_ = millis();
+        }
+      }
+    } else if (isGga && fCount >= 10) {
+      int fixQ = atoi(fields[6]);
+      int sats = atoi(fields[7]);
+      satellites_ = (uint8_t)clampFloat((float)sats, 0.0f, 32.0f);
+      if (fixQ > 0 && fields[2][0] != '\0' && fields[4][0] != '\0') {
+        double la = nmeaDegMinToDecimal(fields[2], fields[3][0]);
+        double ln = nmeaDegMinToDecimal(fields[4], fields[5][0]);
+        if (fabs(la) <= 90.0 && fabs(ln) <= 180.0 && !(fabs(la) < 0.001 && fabs(ln) < 0.001)) {
+          lat_ = la;
+          lng_ = ln;
+          altitudeM_ = (float)atof(fields[9]);
+          hasValidFix_ = true;
+          lastFixMs_ = millis();
+        }
+      }
+    }
+  }
+
+#if USE_SOFT_GPS_SERIAL
+  void readSoftWindow(uint32_t windowMs) {
+    static portMUX_TYPE softMux = portMUX_INITIALIZER_UNLOCKED;
+    uint32_t t0 = millis();
+    uint32_t lastWdt = t0;
+    while (millis() - t0 < windowMs) {
+      if (millis() - lastWdt >= 150) {
+        feedWatchdog();
+        lastWdt = millis();
+      }
+      if (digitalRead(GPS_RX_PIN) == LOW) {
+        portENTER_CRITICAL(&softMux);
+        int64_t bitStart = esp_timer_get_time();
+        while (esp_timer_get_time() < bitStart + 46) {}
+        if (digitalRead(GPS_RX_PIN) != LOW) {
+          portEXIT_CRITICAL(&softMux);
+          continue;
+        }
+        uint8_t b = 0;
+        for (uint8_t bit = 0; bit < 8; bit++) {
+          int64_t sampleAt = bitStart + 104LL * (bit + 1) + 50LL;
+          while (esp_timer_get_time() < sampleAt) {}
+          if (digitalRead(GPS_RX_PIN)) b |= (uint8_t)(1U << bit);
+        }
+        int64_t stopWait = bitStart + 960LL;
+        while (esp_timer_get_time() < stopWait) {}
+        portEXIT_CRITICAL(&softMux);
+        feedChar((char)b);
+      }
+    }
+    feedWatchdog();
+  }
+#endif
+};
+
+// ============================================================================
+// MAIN ENVIGUARD NODE RUNTIME (LoRa Ra-02 + SIM7600 SMS + NEO-6M GPS + Wi-Fi)
 // ============================================================================
 class EnviguardNode {
  public:
@@ -480,13 +683,17 @@ class EnviguardNode {
     const char *hazardKey,
     uint8_t slotIndex,
     const char *const *alertPhones,
-    size_t phoneCount
+    size_t phoneCount,
+    double defaultLat = 0.0,
+    double defaultLng = 0.0
   )
     : nodeId_(nodeId),
       hazardKey_(hazardKey),
       slotIndex_(slotIndex),
       alertPhones_(alertPhones),
-      phoneCount_(phoneCount) {}
+      phoneCount_(phoneCount),
+      defaultLat_(defaultLat),
+      defaultLng_(defaultLng) {}
 
   void begin() {
     pinMode(STATUS_LED_PIN, OUTPUT);
@@ -512,6 +719,7 @@ class EnviguardNode {
       Serial.println("[LoRa Ra-02] Init FAILED — verify 3.3V, SPI pins, and antenna.");
     }
 
+    gps_.begin(defaultLat_, defaultLng_);
     sms_.begin();
 
     if (ENABLE_DIRECT_WIFI_UPLOAD) {
@@ -519,6 +727,10 @@ class EnviguardNode {
     }
 
     initWatchdog(45);
+  }
+
+  void pollGps(uint32_t softWindowMs = 1150) {
+    gps_.poll(softWindowMs);
   }
 
   // Stagger field nodes cleanly across a 7-second cycle to avoid 433 MHz collisions
@@ -533,8 +745,19 @@ class EnviguardNode {
     }
 
     uint32_t stepStart = millis();
+    bool softSampled = false;
     while (millis() - stepStart < waitMs) {
       feedWatchdog();
+#if USE_SOFT_GPS_SERIAL
+      if (!softSampled && (waitMs - (millis() - stepStart) >= 1200U)) {
+        gps_.poll(1100U);
+        softSampled = true;
+        continue;
+      }
+#else
+      (void)softSampled;
+      gps_.poll(0);
+#endif
       delay(50);
     }
     lastFrameStart_ = millis();
@@ -548,21 +771,46 @@ class EnviguardNode {
     bool immediateSmsOverride = false
   ) {
     feedWatchdog();
+    gps_.poll(0);
     seq_++;
 
+    bool hasFix = gps_.hasFix();
+    double lat = gps_.latitude();
+    double lng = gps_.longitude();
+    uint8_t sats = gps_.satellites();
+
     // Compact JSON payload compatible with Gateway LoRa parser (max ~240 bytes)
-    char loraPayload[250];
-    int len = snprintf(
-      loraPayload,
-      sizeof(loraPayload),
-      "{\"k\":\"%s\",\"n\":\"%s\",\"q\":%lu,\"r\":%.1f,\"p\":%.1f,\"s\":%s}",
-      hazardKey_,
-      nodeId_,
-      (unsigned long)seq_,
-      edgeRisk,
-      predRisk,
-      sensorsJsonObj
-    );
+    char loraPayload[255];
+    int len = 0;
+    if (hasFix) {
+      len = snprintf(
+        loraPayload,
+        sizeof(loraPayload),
+        "{\"k\":\"%s\",\"n\":\"%s\",\"q\":%lu,\"r\":%.1f,\"p\":%.1f,\"lt\":%.5f,\"ln\":%.5f,\"gf\":1,\"sv\":%u,\"s\":%s}",
+        hazardKey_,
+        nodeId_,
+        (unsigned long)seq_,
+        edgeRisk,
+        predRisk,
+        lat,
+        lng,
+        (unsigned)sats,
+        sensorsJsonObj
+      );
+    } else {
+      len = snprintf(
+        loraPayload,
+        sizeof(loraPayload),
+        "{\"k\":\"%s\",\"n\":\"%s\",\"q\":%lu,\"r\":%.1f,\"p\":%.1f,\"gf\":0,\"sv\":%u,\"s\":%s}",
+        hazardKey_,
+        nodeId_,
+        (unsigned long)seq_,
+        edgeRisk,
+        predRisk,
+        (unsigned)sats,
+        sensorsJsonObj
+      );
+    }
 
     bool ok = false;
     if (loraReady_ && len > 0 && len < (int)sizeof(loraPayload)) {
@@ -571,8 +819,11 @@ class EnviguardNode {
       LoRa.print(loraPayload);
       ok = (LoRa.endPacket() == 1);
       digitalWrite(STATUS_LED_PIN, LOW);
-      Serial.printf("[%s] LoRa TX #%lu (%d bytes) -> %s | Risk=%.1f%% Pred=%.1f%%\n",
-                    nodeId_, (unsigned long)seq_, len, ok ? "OK" : "ERR", edgeRisk, predRisk);
+      Serial.printf(
+        "[%s] LoRa TX #%lu (%dB) -> %s | Risk=%.1f%% Pred=%.1f%% | GPS=%s(sat=%u) %.5f,%.5f\n",
+        nodeId_, (unsigned long)seq_, len, ok ? "OK" : "ERR", edgeRisk, predRisk,
+        hasFix ? "FIX" : "WAIT", (unsigned)sats, lat, lng
+      );
     } else {
       Serial.printf("[%s] Payload skipped/oversized (%d bytes), LoRa=%d\n",
                     nodeId_, len, (int)loraReady_);
@@ -590,8 +841,22 @@ class EnviguardNode {
       (consecDanger_ >= 2 && (millis() - lastSmsMs_ > smsCooldownMs_ || lastSmsMs_ == 0));
 
     if (shouldSendSms && smsMessage && phoneCount_ > 0) {
+      char smsWithLoc[240];
+      if (hasFix || (fabs(lat) > 0.001 && fabs(lng) > 0.001)) {
+        snprintf(
+          smsWithLoc,
+          sizeof(smsWithLoc),
+          "%s Map: https://maps.google.com/?q=%.5f,%.5f (%s)",
+          smsMessage,
+          lat,
+          lng,
+          hasFix ? "GPS" : "SITE"
+        );
+      } else {
+        snprintf(smsWithLoc, sizeof(smsWithLoc), "%s", smsMessage);
+      }
       Serial.printf("[%s] Triggering SIM7600 4G SMS alert...\n", nodeId_);
-      uint8_t sent = sms_.sendSmsBatch(alertPhones_, phoneCount_, smsMessage);
+      uint8_t sent = sms_.sendSmsBatch(alertPhones_, phoneCount_, smsWithLoc);
       if (sent > 0) {
         lastSmsMs_ = millis();
       }
@@ -599,7 +864,7 @@ class EnviguardNode {
 
     // Optional Wi-Fi direct cloud push if tested without central LoRa Gateway
     if (ENABLE_DIRECT_WIFI_UPLOAD) {
-      pushDirectWifi(sensorsJsonObj, edgeRisk, predRisk);
+      pushDirectWifi(sensorsJsonObj, edgeRisk, predRisk, hasFix, lat, lng, sats);
     }
 
     return ok;
@@ -617,7 +882,10 @@ class EnviguardNode {
   uint8_t slotIndex_;
   const char *const *alertPhones_;
   size_t phoneCount_;
+  double defaultLat_;
+  double defaultLng_;
 
+  Neo6GpsReader gps_;
   Sim7600Sms sms_;
   bool loraReady_ = false;
   bool firstSlotDone_ = false;
@@ -640,7 +908,15 @@ class EnviguardNode {
     }
   }
 
-  void pushDirectWifi(const char *sensorsJsonObj, float edgeRisk, float predRisk) {
+  void pushDirectWifi(
+    const char *sensorsJsonObj,
+    float edgeRisk,
+    float predRisk,
+    bool hasFix,
+    double lat,
+    double lng,
+    uint8_t sats
+  ) {
     connectWifiIfNeeded();
     if (WiFi.status() != WL_CONNECTED) return;
 
@@ -648,19 +924,31 @@ class EnviguardNode {
     client.setInsecure();
     HTTPClient http;
 
+    char locFields[96] = "";
+    if (hasFix) {
+      snprintf(
+        locFields,
+        sizeof(locFields),
+        ",\"latitude\":%.5f,\"longitude\":%.5f,\"gps_fix\":true,\"satellites\":%u",
+        lat, lng, (unsigned)sats
+      );
+    } else {
+      snprintf(locFields, sizeof(locFields), ",\"gps_fix\":false,\"satellites\":%u", (unsigned)sats);
+    }
+
     // 1. Update Firebase RTDB /hazards/{hazardKey}
     String rtdbUrl = String(FIREBASE_RTDB_URL) + "/hazards/" + hazardKey_ + ".json";
     if (http.begin(client, rtdbUrl)) {
       http.addHeader("Content-Type", "application/json");
-      char body[420];
+      char body[500];
       const char *sev = (edgeRisk >= 80.0f) ? "CRITICAL" :
                         (edgeRisk >= 60.0f) ? "HIGH" :
                         (edgeRisk >= 35.0f) ? "WARNING" : "SAFE";
       snprintf(
         body,
         sizeof(body),
-        "{\"node\":\"%s\",\"hazard\":\"%s\",\"risk\":%.1f,\"predicted_risk\":%.1f,\"severity\":\"%s\",\"status\":\"LIVE\",\"sensors\":%s}",
-        nodeId_, hazardKey_, edgeRisk, predRisk, sev, sensorsJsonObj
+        "{\"node\":\"%s\",\"hazard\":\"%s\",\"risk\":%.1f,\"predicted_risk\":%.1f,\"severity\":\"%s\",\"status\":\"LIVE\"%s,\"sensors\":%s}",
+        nodeId_, hazardKey_, edgeRisk, predRisk, sev, locFields, sensorsJsonObj
       );
       http.PATCH((uint8_t *)body, strlen(body));
       http.end();
@@ -669,12 +957,12 @@ class EnviguardNode {
     // 2. Also post directly to FastAPI ingestion endpoint
     if (http.begin(client, BACKEND_SENSOR_URL)) {
       http.addHeader("Content-Type", "application/json");
-      char apiBody[420];
+      char apiBody[500];
       snprintf(
         apiBody,
         sizeof(apiBody),
-        "{\"node\":\"%s\",\"hazard\":\"%s\",\"data_source\":\"esp32_direct\",\"sensors\":%s}",
-        nodeId_, hazardKey_, sensorsJsonObj
+        "{\"node\":\"%s\",\"hazard\":\"%s\",\"data_source\":\"esp32_direct\"%s,\"sensors\":%s}",
+        nodeId_, hazardKey_, hasFix ? locFields : "", sensorsJsonObj
       );
       http.POST((uint8_t *)apiBody, strlen(apiBody));
       http.end();

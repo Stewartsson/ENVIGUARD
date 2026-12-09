@@ -6,6 +6,7 @@
 //   2. MQ-138 Formaldehyde/VOC/Solvent (ADC1 GPIO 35 via 10k/20k divider) -> voc
 //   3. MQ-7 Carbon Monoxide (ADC1 GPIO 32 via 10k/20k divider) + SHT31 (I2C) -> co, temp, humidity
 // Comms: Ai-Thinker Ra-02 LoRa 433MHz (SPI) + SIM7600 4G LTE SMS (UART2)
+// GPS  : u-blox NEO-6M GPS (UART1 RX=GPIO 13 <- NEO-6M TXD, 9600 baud)
 // ============================================================================
 
 #include <EnviguardNodeLib.h>
@@ -32,7 +33,9 @@ EnviguardNode node(
   "chemical_leak",
   5,
   ALERT_PHONES,
-  sizeof(ALERT_PHONES) / sizeof(ALERT_PHONES[0])
+  sizeof(ALERT_PHONES) / sizeof(ALERT_PHONES[0]),
+  11.58000,
+  79.50000
 );
 
 AdaptiveEma emaGas, emaVoc, emaCo, emaTemp, emaHum;

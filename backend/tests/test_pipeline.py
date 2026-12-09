@@ -235,6 +235,11 @@ class TestEnviguardPipeline(unittest.TestCase):
                 "air_pollution": {
                     "node": "CITY_01",
                     "last_update": datetime.utcnow().isoformat(),
+                    "latitude": 13.09125,
+                    "longitude": 80.28145,
+                    "gps_fix": True,
+                    "satellites": 9,
+                    "rssi": -71,
                     "sensors": {
                         "pm25": 95.0,
                         "pm10": 140.0,
@@ -263,6 +268,11 @@ class TestEnviguardPipeline(unittest.TestCase):
             self.assertTrue(by_id["CITY_01"]["online"])
             self.assertTrue(by_id["INDUSTRY_01"]["online"])
             self.assertAlmostEqual(by_id["CITY_01"]["measurements"]["pm25"], 95.0)
+            self.assertAlmostEqual(by_id["CITY_01"]["latitude"], 13.09125)
+            self.assertAlmostEqual(by_id["CITY_01"]["longitude"], 80.28145)
+            self.assertNotIn("gps_fix", by_id["CITY_01"]["measurements"])
+            self.assertNotIn("satellites", by_id["CITY_01"]["measurements"])
+            self.assertNotIn("rssi", by_id["CITY_01"]["measurements"])
             self.assertAlmostEqual(by_id["INDUSTRY_01"]["measurements"]["gas"], 650.0)
             self.assertAlmostEqual(by_id["INDUSTRY_01"]["measurements"]["voc"], 48.0)
 

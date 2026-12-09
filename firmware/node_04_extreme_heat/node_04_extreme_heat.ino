@@ -6,6 +6,7 @@
 //   2. BH1750 (I2C 0x23) or GUVA-S12SD UV (ADC GPIO 34) -> solar_radiation (W/m2)
 //   3. DS18B20 Globe Temp Probe (OneWire GPIO 4 + 4.7k pullup) -> radiant thermal load
 // Comms: Ai-Thinker Ra-02 LoRa 433MHz (SPI) + SIM7600 4G LTE SMS (UART2)
+// GPS  : u-blox NEO-6M GPS (UART1 RX=GPIO 13 <- NEO-6M TXD, 9600 baud)
 // Libraries: LoRa, OneWire, DallasTemperature
 // ============================================================================
 
@@ -28,7 +29,9 @@ EnviguardNode node(
   "extreme_heat",
   3,
   ALERT_PHONES,
-  sizeof(ALERT_PHONES) / sizeof(ALERT_PHONES[0])
+  sizeof(ALERT_PHONES) / sizeof(ALERT_PHONES[0]),
+  12.97160,
+  77.59460
 );
 
 OneWire oneWire(PIN_DS18B20);

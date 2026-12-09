@@ -1,6 +1,6 @@
-# ENVIGUARD AI — 7-Node ESP32 Hardware Firmware (LoRa Ra-02 + SIM7600 4G SMS)
+# ENVIGUARD AI — 7-Node ESP32 Hardware Firmware (LoRa Ra-02 + SIM7600 4G SMS + NEO-6M GPS)
 
-Complete Arduino/ESP32 firmware for all **7 multi-hazard sensing nodes** and **1 central LoRa-to-Firebase gateway**, tuned for high sensitivity, signal smoothing (eFuse ADC1 median + adaptive EMA + slope forecast), long-range 433 MHz LoRa telemetry, and automatic **SIM7600 4G LTE SMS** alerts.
+Complete Arduino/ESP32 firmware for all **7 multi-hazard sensing nodes** and **1 central LoRa-to-Firebase gateway**, tuned for high sensitivity, signal smoothing (eFuse ADC1 median + adaptive EMA + slope forecast), **u-blox NEO-6M GPS live positioning**, long-range 433 MHz LoRa telemetry, and automatic **SIM7600 4G LTE SMS** alerts with Google Maps coordinates.
 
 ---
 
@@ -25,7 +25,7 @@ Complete Arduino/ESP32 firmware for all **7 multi-hazard sensing nodes** and **1
 
 | Folder | Target Node / Hazard | Canonical ID |
 | :--- | :--- | :--- |
-| [`libraries/EnviguardNodeLib`](libraries/EnviguardNodeLib/src/EnviguardNodeLib.h) | Shared LoRa Ra-02, SIM7600 SMS, ADC median, EMA, I2C drivers | *(Shared Library)* |
+| [`libraries/EnviguardNodeLib`](libraries/EnviguardNodeLib/src/EnviguardNodeLib.h) | Shared LoRa Ra-02, SIM7600 SMS, NEO-6M GPS (`$GPRMC`/`$GPGGA`), ADC median, EMA, I2C drivers | *(Shared Library)* |
 | [`node_01_flood`](node_01_flood/node_01_flood.ino) | Flood Detection (`JSN-SR04T`, `YL-83`/Tipping Bucket, `Capacitive Soil`) | `RIVER_01` (`flood`) |
 | [`node_02_forest_fire`](node_02_forest_fire/node_02_forest_fire.ino) | Forest Fire (`SHT31`, `MQ-2`, `IR Flame`) | `FOREST_01` (`forest_fire`) |
 | [`node_03_air_pollution`](node_03_air_pollution/node_03_air_pollution.ino) | Air Pollution (`PMS5003`, `MQ-7`, `MQ-135`, optional `SHT31`) | `CITY_01` (`air_pollution`) |
@@ -49,7 +49,14 @@ Complete Arduino/ESP32 firmware for all **7 multi-hazard sensing nodes** and **1
 | **SIM7600 4G LTE** | `VCC` / `GND` | **3.7V–4.2V (2A)** | Power from battery/buck + **`1000µF` capacitor** (NOT ESP32 3.3V pin!) |
 | **SIM7600 4G LTE** | `TXD` / `RXD` | `GPIO 16` / `GPIO 17` | ESP32 `RX2=16`, `TX2=17` (check logic level shifter if 1.8V-only breakout; 3.3V-tolerant boards wire direct) |
 | **SIM7600 4G LTE** | `PWRKEY` | `GPIO 27` | Optional auto-power pulse (`SIM_PWRKEY_PIN -1` if self-booting) |
+| **u-blox NEO-6M GPS** | `VCC` / `GND` | **3.3V** (or 5V Vin) / `GND` | Attach ceramic GPS patch antenna & test near window/outdoors for satellite fix |
+| **u-blox NEO-6M GPS** | `TXD` | **GPIO 13** *(All 7 nodes)* | Hardware `UART1` on Nodes 1,2,4,5,6,7; soft-RX timing window on Node 3 (`PMS5003` keeps `UART1` `32/33`) |
+| **u-blox NEO-6M GPS** | `RXD` | *(Unconnected)* | Optional (`GPS_TX_PIN -1`; NEO-6M streams 9600 baud NMEA automatically on boot) |
 | **I2C Bus (`SHT31`/`BH1750`/`MPU6050`)** | `SDA` / `SCL` | `GPIO 21` / `GPIO 22` | `3.3V` power |
+
+> [!NOTE]
+> - **NEO-6M GPS Positioning & Indoors Fallback**: While searching for satellites indoors (`gps_fix: false`), each node preserves its registered site coordinates on the Tactical Map and sends `"Base"` site coordinates in SMS alerts. Once locked outdoors (`gps_fix: true`), live `latitude`/`longitude` and satellite counts (`sv`) update the Firebase RTDB, Live Map, and SMS `https://maps.google.com/?q=lat,lng` links automatically.
+> - **Node 1 Optional Rain Pulse**: Moved from `GPIO 13` to **`GPIO 32`** so **`GPIO 13`** is cleanly reserved for NEO-6M `TXD` across all 7 nodes.
 
 ### B. 5V Analog Sensor Divider (CRITICAL for ESP32!)
 ESP32 GPIOs are **3.3V maximum**. For `MQ-2`, `MQ-5/6`, `MQ-7`, `MQ-135`, `MQ-138`, `PH-4502C`, `Turbidity`, and `5V JSN-SR04T ECHO`:

@@ -6,8 +6,10 @@
 //   2. MQ-7 Carbon Monoxide (ADC1 GPIO 34 via 10k/20k divider) -> co (ppm)
 //   3. MQ-135 Air Quality / NOx (ADC1 GPIO 35 via 10k/20k) + SHT31 (I2C) -> no2, temperature
 // Comms: Ai-Thinker Ra-02 LoRa 433MHz (SPI) + SIM7600 4G LTE SMS (UART2)
+// GPS  : u-blox NEO-6M GPS (Soft-RX GPIO 13 <- NEO-6M TXD; keeps UART1 on PMS5003)
 // ============================================================================
 
+#define USE_SOFT_GPS_SERIAL true
 #include <EnviguardNodeLib.h>
 
 using namespace enviguard;
@@ -32,7 +34,9 @@ EnviguardNode node(
   "air_pollution",
   2,
   ALERT_PHONES,
-  sizeof(ALERT_PHONES) / sizeof(ALERT_PHONES[0])
+  sizeof(ALERT_PHONES) / sizeof(ALERT_PHONES[0]),
+  13.08270,
+  80.27070
 );
 
 HardwareSerial pmsSerial(1);

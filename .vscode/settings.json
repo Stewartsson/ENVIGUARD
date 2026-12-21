@@ -1,0 +1,7 @@
+{
+  "files.associations": {
+    "*.ino": "cpp"
+  },
+  "platformio-ide.disablePIOHomeStartup": true,
+  "python.defaultInterpreterPath": "${workspaceFolder}/backend/venv/Scripts/python.exe"
+}

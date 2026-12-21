@@ -1,0 +1,76 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "ESP32: Build All 8 Firmwares",
+      "type": "shell",
+      "command": "${userHome}/.platformio/penv/Scripts/pio.exe",
+      "args": ["run"],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "ESP32: List USB Serial Ports",
+      "type": "shell",
+      "command": "${userHome}/.platformio/penv/Scripts/pio.exe",
+      "args": ["device", "list"]
+    },
+    {
+      "label": "ESP32: Serial Monitor (115200)",
+      "type": "shell",
+      "command": "${userHome}/.platformio/penv/Scripts/pio.exe",
+      "args": ["device", "monitor", "-b", "115200"]
+    },
+    {
+      "label": "ESP32: Upload Gateway (LoRa -> Firebase)",
+      "type": "shell",
+      "command": "${userHome}/.platformio/penv/Scripts/pio.exe",
+      "args": ["run", "-e", "gateway_lora_firebase", "-t", "upload"]
+    },
+    {
+      "label": "ESP32: Upload Node 01 (Flood)",
+      "type": "shell",
+      "command": "${userHome}/.platformio/penv/Scripts/pio.exe",
+      "args": ["run", "-e", "node_01_flood", "-t", "upload"]
+    },
+    {
+      "label": "ESP32: Upload Node 02 (Forest Fire)",
+      "type": "shell",
+      "command": "${userHome}/.platformio/penv/Scripts/pio.exe",
+      "args": ["run", "-e", "node_02_forest_fire", "-t", "upload"]
+    },
+    {
+      "label": "ESP32: Upload Node 03 (Air Pollution)",
+      "type": "shell",
+      "command": "${userHome}/.platformio/penv/Scripts/pio.exe",
+      "args": ["run", "-e", "node_03_air_pollution", "-t", "upload"]
+    },
+    {
+      "label": "ESP32: Upload Node 04 (Extreme Heat)",
+      "type": "shell",
+      "command": "${userHome}/.platformio/penv/Scripts/pio.exe",
+      "args": ["run", "-e", "node_04_extreme_heat", "-t", "upload"]
+    },
+    {
+      "label": "ESP32: Upload Node 05 (Landslide)",
+      "type": "shell",
+      "command": "${userHome}/.platformio/penv/Scripts/pio.exe",
+      "args": ["run", "-e", "node_05_landslide", "-t", "upload"]
+    },
+    {
+      "label": "ESP32: Upload Node 06 (Chemical Leak)",
+      "type": "shell",
+      "command": "${userHome}/.platformio/penv/Scripts/pio.exe",
+      "args": ["run", "-e", "node_06_chemical_leak", "-t", "upload"]
+    },
+    {
+      "label": "ESP32: Upload Node 07 (Water Quality)",
+      "type": "shell",
+      "command": "${userHome}/.platformio/penv/Scripts/pio.exe",
+      "args": ["run", "-e", "node_07_water_quality", "-t", "upload"]
+    }
+  ]
+}

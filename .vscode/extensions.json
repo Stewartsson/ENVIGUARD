@@ -1,0 +1,8 @@
+{
+  "recommendations": [
+    "platformio.platformio-ide",
+    "ms-vscode.cpptools",
+    "ms-vscode.vscode-serial-monitor",
+    "ms-python.python"
+  ]
+}

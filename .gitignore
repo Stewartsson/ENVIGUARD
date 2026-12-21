@@ -10,3 +10,8 @@ frontend/dist/
 .env.*
 !.env.example
 backend/*.db
+
+# PlatformIO & VS Code C++ cache
+.pio/
+.vscode/.browse.c_cpp.db*
+.vscode/ipch/

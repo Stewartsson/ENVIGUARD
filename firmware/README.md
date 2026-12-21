@@ -79,7 +79,24 @@ ESP32 GPIOs are **3.3V maximum**. For `MQ-2`, `MQ-5/6`, `MQ-7`, `MQ-135`, `MQ-13
 
 ---
 
-## 4. How to Flash in Arduino IDE
+## 4. Flashing via VS Code + PlatformIO (Recommended)
+
+The repository root includes [`platformio.ini`](../platformio.ini), [`pio_select_sketch.py`](pio_select_sketch.py), and preconfigured VS Code tasks in [`.vscode/tasks.json`](../.vscode/tasks.json) so all 8 ESP32 builds share libraries without touching sketch files.
+
+1. Open the `ENVIGUARD` repository root in **VS Code** (with the **PlatformIO IDE** extension).
+2. Edit configuration before uploading:
+   - In [`gateway_lora_firebase.ino`](gateway_lora_firebase/gateway_lora_firebase.ino): set `WIFI_SSID` and `WIFI_PASS`.
+   - In each node sketch: replace `"+91XXXXXXXXXX"` in `ALERT_PHONES[]` with real phone number(s).
+3. Plug in an ESP32 via USB and flash from **Terminal -> Run Task...**:
+   - `ESP32: List USB Serial Ports` (`pio device list`)
+   - `ESP32: Build All 8 Firmwares` (`pio run`)
+   - `ESP32: Upload Gateway (LoRa -> Firebase)` (`pio run -e gateway_lora_firebase -t upload`)
+   - `ESP32: Upload Node 01 (Flood)` ... `ESP32: Upload Node 07 (Water Quality)`
+   - `ESP32: Serial Monitor (115200)` (`pio device monitor -b 115200`)
+
+---
+
+## 5. Alternative: How to Flash in Arduino IDE
 
 1. Install **ESP32 Board Support** (`esp32` by Espressif Systems in Boards Manager).
 2. Install required libraries via **Library Manager**:
